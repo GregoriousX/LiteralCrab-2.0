@@ -1,0 +1,34 @@
+build/
+build-*/
+dist/
+deploy/backups/
+Release/
+.vs/
+*.user
+*.pdb
+*.ilk
+*.log
+__pycache__/
+
+# Local instructions, handoffs and investigation records.
+/AGENTS.md
+/HANDOFF.md
+/LATER.md
+/deploy/
+/docs/experimental-msaa.md
+/docs/implementation-*.md
+/docs/performance-review-*.md
+/docs/resolution-fix.md
+
+# Generated artifacts and local game data.
+*.asi
+*.dll
+*.exe
+*.obj
+*.lib
+*.exp
+*.pyc
+/toyboxes/
+/mods/
+.env
+.env.*

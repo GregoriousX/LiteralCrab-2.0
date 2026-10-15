@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The actual IAT detours driven by real Win32 files under this project's test directory.
+#include "../src/toybox_share.cpp"
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <array>
+#include <cstdio>
+#ifdef LITERALCRAB_CATALOGUE_TESTS
+extern "C" {
+#include "lua.h"
+#include "lauxlib.h"
+#include "lualib.h"
+}
+static unsigned catalogueCount(const char* category) {
+    auto* state=luaL_newstate();
+    crabe::mods::LuaApi api;
+    api.loadBuffer=&luaL_loadbuffer; api.pcall=&lua_pcall; api.toLString=&lua_tolstring;
+    crabe::di2::bindToyBoxCatalogue(api);
+    lua_pushcfunction(state,&crabe::di2::toyBoxCatalogue);lua_pushstring(state,category);
+    const auto status=lua_pcall(state,1,1,0);
+    const auto count=!status && lua_istable(state,-1) ? static_cast<unsigned>(lua_objlen(state,-1)) : UINT_MAX;
+    lua_close(state);return count;
+}
+#endif
+namespace fs=std::filesystem;
+using namespace crabe::di2;
+static unsigned checks{};
+static void check(bool ok,const char* label) {
+    ++checks; if(!ok) { std::fprintf(stderr,"FAIL: %s\n",label); std::exit(1); }
+}
+static void write(const fs::path& file,const char* content) {
+    fs::create_directories(file.parent_path()); std::ofstream(file,std::ios::binary)<<content;
+}
+static std::string readHandle(HANDLE handle) {
+    char buffer[128]{}; DWORD count{};
+    check(ReadFile(handle,buffer,sizeof(buffer),&count,nullptr)!=FALSE,"read virtual file");
+    CloseHandle(handle); return {buffer,count};
+}
+static std::set<std::string> listing(const std::string& pattern) {
+    WIN32_FIND_DATAA data{}; const auto handle=findFirst(pattern.c_str(),&data);
+    check(handle!=INVALID_HANDLE_VALUE,"native folder enumeration");
+    std::set<std::string> names{data.cFileName};
+    unsigned budget=0;
+    while(findNext(handle,&data)) { check(++budget<32,"enumeration terminates"); names.insert(data.cFileName); }
+    check(GetLastError()==ERROR_NO_MORE_FILES,"correct find termination status");
+    check(findClose(handle)!=FALSE,"close native enumeration");
+    return names;
+}
+int main() {
+    Config off;
+    check(installToyBoxShare(GetModuleHandleW(nullptr),off),"default feature doesn't install");
+    check(!toyBoxShareActive(),"default has no virtual slots");
+    Config requested; requested.toyBoxShare=true;
+    check(!installToyBoxShare(GetModuleHandleW(nullptr),requested),"different executable refuses profile before file changes");
+    findFirstImport.original=reinterpret_cast<void*>(&FindFirstFileA);
+    findNextImport.original=reinterpret_cast<void*>(&FindNextFileA);
+    findCloseImport.original=reinterpret_cast<void*>(&FindClose);
+    createFileImport.original=reinterpret_cast<void*>(&CreateFileA);
+    attributesImport.original=reinterpret_cast<void*>(&GetFileAttributesA);
+    attributesExImport.original=reinterpret_cast<void*>(&GetFileAttributesExA);
+    deleteImport.original=reinterpret_cast<void*>(&DeleteFileA);
+    ready=CreateEventW(nullptr,TRUE,TRUE,nullptr); serversDone=CreateEventW(nullptr,TRUE,TRUE,nullptr);
+    const auto root=fs::path(LITERALCRAB_TEST_ROOT)/("toybox-share-"+std::to_string(GetCurrentProcessId()));
+    const auto folder=root/"SavedGame/user0";
+    write(folder/"P0","real profile unchanged"); write(root/"cache/box.u","virtual data");
+    write(root/"cache/box.uh","virtual header");
+    auto slotPage=VirtualAlloc(nullptr,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+    check(slotPage!=nullptr,"slot-limit storage"); setLimit=static_cast<std::uint32_t*>(slotPage); *setLimit=300;
+    crabe::toyboxes::Toybox box;
+    box.name="Fixture"; box.signature=11; box.files[0]=(root/"cache/box.u").wstring();
+    box.files[1]=(root/"cache/box.uh").wstring(); box.sizes[0]=12; box.sizes[1]=14;
+    emptyBody=(root/"cache/body.bin").wstring(); write(root/"cache/body.bin","empty set body"); emptyBodySize=14;
+    publish({box}); check(*setLimit==301,"verified native set capacity includes virtual set");
+#ifdef LITERALCRAB_CATALOGUE_TESTS
+    check(catalogueCount("local")==1 && catalogueCount("server")==0,"native catalogue separates source categories");
+#endif
+    const auto pattern=(folder/"*.*").string();
+    check(isSaveListing(pattern.c_str()),"DI2 user0 listing recognized");
+    check(!isSaveListing((root/"Other/user0/*.*").string().c_str()),"unrelated listing untouched");
+    check(!isSaveListing((root/"SavedGame/user9/*.*").string().c_str()),"invalid user context refused");
+    const auto names=listing(pattern);
+    check(names.count("P0") && names.count("SRR301A") && names.count("SHRR301A") && names.count("EHRR301") && names.count("ERR301") && !names.count("SCRR301A"),
+        "native DI2 set and world files without missing screenshot");
+    const auto secondFolder=root/"SavedGame/user1";
+    write(secondFolder/"P0","second profile unchanged");
+    check(listing((secondFolder/"*.*").string()).count("SRR301A")!=0,"second local user gets matching virtual listing");
+    const auto secondRead=createFile((secondFolder/"SRR301A").string().c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+    check(secondRead!=INVALID_HANDLE_VALUE && readHandle(secondRead)=="virtual data","secondary user resolves virtual files");
+    check(createFile((secondFolder/"SRR301A").string().c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr)==INVALID_HANDLE_VALUE,
+        "secondary user virtual namespace is write protected");
+    for(const char* name:{"SRR301A"}) {
+        const auto path=(folder/name).string();
+        const auto handle=createFile(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+        check(handle!=INVALID_HANDLE_VALUE && readHandle(handle)=="virtual data","first world reads the cache");
+        check(attributes(path.c_str())!=INVALID_FILE_ATTRIBUTES,"virtual file attributes");
+    }
+    check(attributes((folder/"SRR301B").string().c_str())==INVALID_FILE_ATTRIBUTES,"world B is absent, never aliases world A");
+    check(createFile((folder/"SRR301B").string().c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr)==INVALID_HANDLE_VALUE && GetLastError()==ERROR_ACCESS_DENIED,"absent worlds stay write protected");
+    for(const char* name:{"EHRR301","ERR301"}) {
+        const auto h=createFile((folder/name).string().c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+        check(h!=INVALID_HANDLE_VALUE,"native set header and body resolve"); if(h!=INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
+    WIN32_FILE_ATTRIBUTE_DATA metadata{};
+    check(attributesEx((folder/"SHRR301A").string().c_str(),GetFileExInfoStandard,&metadata) && metadata.nFileSizeLow==14,
+        "metadata comes from cache");
+    for(DWORD access:std::array<DWORD,6>{GENERIC_WRITE,FILE_WRITE_ATTRIBUTES,FILE_WRITE_EA,DELETE,WRITE_DAC,WRITE_OWNER}) {
+        const auto path=(folder/"SRR301A").string();
+        check(createFile(path.c_str(),access,0,nullptr,OPEN_EXISTING,0,nullptr)==INVALID_HANDLE_VALUE &&
+            GetLastError()==ERROR_ACCESS_DENIED,"virtual slot rejects all write and ownership requests");
+    }
+    for(const char* name:{"SRR301A","SCRR301A"}) {
+        const auto path=(folder/name).string();
+        check(createFile(path.c_str(),GENERIC_READ,0,nullptr,OPEN_ALWAYS,0,nullptr)==INVALID_HANDLE_VALUE &&
+            GetLastError()==ERROR_ACCESS_DENIED,"missing virtual screenshot cannot create a real save file");
+    }
+    check(createFile((folder/"SRR301A").string().c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_FLAG_DELETE_ON_CLOSE,nullptr)==
+        INVALID_HANDLE_VALUE && GetLastError()==ERROR_ACCESS_DENIED,"delete-on-close refused");
+    check(deleteFile((folder/"SRR301A").string().c_str()),"delete hides the virtual box");
+    check(deleteFile((folder/"SHRR301A").string().c_str()),"native multi-file deletion remains successful after hiding");
+    check(fs::exists(root/"cache/box.u"),"menu delete retains cache and source");
+    check(attributes((folder/"SRR301A").string().c_str())==INVALID_FILE_ATTRIBUTES && GetLastError()==ERROR_FILE_NOT_FOUND,
+        "hidden virtual data absent from reads");
+    check(createFile((folder/"SRR301A").string().c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr)==INVALID_HANDLE_VALUE &&
+        GetLastError()==ERROR_ACCESS_DENIED,"hiding never releases the virtual write namespace");
+    check(!listing(pattern).count("SRR301A"),"hidden boxes removed from later listings");
+#ifdef LITERALCRAB_CATALOGUE_TESTS
+    check(catalogueCount("local")==0,"hidden slots excluded from native Lua catalogue");
+#endif
+    hidden.clear(); write(folder/"SRR301B","real slot wins");
+    check(!listing(pattern).count("SHRR301A"),"real world collision excludes whole virtual box");
+#ifdef LITERALCRAB_CATALOGUE_TESTS
+    check(catalogueCount("local")==0,"real world collision excluded from native Lua catalogue");
+#endif
+    auto handle=createFile((folder/"SRR301B").string().c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+    check(handle!=INVALID_HANDLE_VALUE && readHandle(handle)=="real slot wins","real files override all virtual aliases");
+    publish({box}); check(*setLimit==301,"refresh keeps stable slots");
+    publish({}); check(*setLimit==301 && isHidden(11),"removed package doesn't recycle its slot");
+    const auto profileHandle=CreateFileW((folder/"P0").c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+    check(readHandle(profileHandle)=="real profile unchanged","existing profile bytes unchanged");
+    check(!fs::exists(folder/"SRR301A") && !fs::exists(folder/"SHRR301A") && !fs::exists(folder/"SCRR301A"),"no virtual files written in save folder");
+    CloseHandle(ready);CloseHandle(serversDone);ready=serversDone=nullptr;
+    setLimit=nullptr;VirtualFree(slotPage,0,MEM_RELEASE);
+    std::printf("PASS: %u Toy Box Share filesystem, protection and slot checks\n",checks);
+}

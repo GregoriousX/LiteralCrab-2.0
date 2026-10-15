@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include <windows.h>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include "policy.hpp"
+
+namespace crabe::di2 {
+enum class VSync { Auto, Off, On };
+struct Config {
+    Mode mode = Mode::Borderless;
+    bool unlockResolutions = true;
+    bool fixUiAspect = true;
+    bool fixFov = true;
+    bool keepVisibleOnFocusLoss = true;
+    bool scaleMouse = true;
+    bool altEnter = true;
+    bool rememberMode = true;
+    unsigned frameLimit = 120;
+    VSync vsync = VSync::Auto;
+    bool diagnostics = false;
+    // False leaves the game's saved brightness alone. True writes gamma each time it drifts.
+    bool gammaOverride = false;
+    float gamma = 0.5f;
+    bool skipIntro = false;
+    // Negative leaves each camera's own return delay.
+    float cameraReturnDelay = -1.f;
+    bool swapXY = false;
+    bool mods = true;
+    bool modTrace = false;
+    double toyBoxLimitScale = 1;
+    bool toyBoxShare = false;
+    bool charactersInAnyPlayset = false;
+    std::wstring toyBoxServers;
+    unsigned toyBoxMaximum = 5000;
+    unsigned toyBoxServerPackageMB = 32, toyBoxServerMirrorMB = 1024;
+};
+void openLogAndConfig(HMODULE module);
+const Config& config() noexcept;
+const wchar_t* pluginDirectory() noexcept;
+void saveMode(Mode mode);
+void log(const char* format, ...);
+void flushLog();
+bool readable(const void* address, std::size_t length) noexcept;
+bool codeMatches(std::uintptr_t address, const char* pattern) noexcept;
+bool callsTo(std::uintptr_t base, std::uint32_t site, std::uint32_t target) noexcept;
+}
