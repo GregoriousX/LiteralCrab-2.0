@@ -4,6 +4,160 @@
 
 namespace crabe::di2 {
 namespace {
+    constexpr std::string_view customizationPatch = R"lua(
+local first, options, log, environment = ...
+local data = type(first)=='table' and first or rawget(environment,'Data')
+if type(data)~='table' or data.Type~='Customization' or type(data.Databases)~='table' then return end
+local target
+for _,db in ipairs(data.Databases) do
+    if type(db)=='table' and db.DBName=='Avatar' then
+        if target then log('REFUSED: multiple Avatar customization databases'); return end
+        target=db
+    end
+end
+if not target or target.Type~='Customization' or target.Version~=0.3 or type(target.Records)~='table' then return end
+if not (LiteralCrab.has('CharacterCustomization') and LiteralCrab.has('CommitCharacterCustomization') and
+        LiteralCrab.has('OwnsCharacterCustomization')) then
+    log('UNAVAILABLE: installed visitor customization data'); return
+end
+local kinds={'Prebuilt','Items','Materials'}
+local tags={Categories='C',Prebuilt='P',Items='I',Materials='M'}
+local function uid(value) return type(value)=='number' and value>0 and value<=2147483647 and value==math.floor(value) end
+local function rowsValid(rows)
+    if type(rows)~='table' then return false end
+    local count=#rows
+    if count>4096 then return false end
+    for key,row in pairs(rows) do
+        if type(key)~='number' or key<1 or key>count or key~=math.floor(key) or
+           type(row)~='table' or not uid(row.UID) or type(row.name)~='string' or row.name=='' then return false end
+    end
+    for i=1,count do if type(rows[i])~='table' then return false end end
+    return true
+end
+-- Core owns the supplement for the process lifetime. Later native packages must
+-- not register its UIDs again: their unload would remove the persistent UID map.
+if target.ID~=2 then
+    local replacements,removed={},0
+    for _,kind in ipairs({'Categories','Prebuilt','Items','Materials'}) do
+        local rows=target.Records[kind]
+        if rows~=nil then
+            if not rowsValid(rows) then log('REFUSED: invalid Avatar customization rows'); return end
+            local kept={}
+            for _,row in ipairs(rows) do
+                if LiteralCrab.OwnsCharacterCustomization(tags[kind],row.UID) then removed=removed+1
+                else kept[#kept+1]=row end
+            end
+            replacements[kind]=kept
+        end
+    end
+    if removed>0 then
+        for kind,rows in pairs(replacements) do rawset(target.Records,kind,rows) end
+        log('APPLIED: '..removed..' persistent visitor customization duplicates omitted; native package ID retained')
+    end
+    return
+end
+local function original(package,id)
+    local chunk=LiteralCrab.CharacterCustomization(package)
+    if type(chunk)~='function' then return nil end
+    local isolated={}; setfenv(chunk,isolated)
+    if not pcall(chunk) then return nil end
+    local root=rawget(isolated,'Data')
+    if type(root)~='table' or root.Type~='Customization' or type(root.Databases)~='table' then return nil end
+    local found
+    for _,db in ipairs(root.Databases) do
+        if type(db)=='table' and db.DBName=='Avatar' then
+            if found or db.ID~=id or db.Version~=0.3 or db.Type~='Customization' or type(db.Records)~='table' then return nil end
+            found=db
+        end
+    end
+    return found
+end
+local baseline=original('core',2)
+if not baseline then log('REFUSED: invalid original Core customization'); return end
+local index,prebuiltNames,planned,ownership,owned={},{},{},{},{}
+for _,kind in ipairs(kinds) do
+    local rows=target.Records[kind]
+    if not rowsValid(rows) or not rowsValid(baseline.Records[kind]) then log('REFUSED: invalid Core Avatar customization rows'); return end
+    index[kind],planned[kind],owned[kind]={},{},{}
+    for _,row in ipairs(rows) do
+        if index[kind][row.UID] or (kind=='Prebuilt' and prebuiltNames[row.name]) then
+            log('REFUSED: conflicting Core customization identifiers'); return
+        end
+        index[kind][row.UID]=row; planned[kind][#planned[kind]+1]=row
+        ownership[#ownership+1]=tags[kind]..':'..tostring(row.UID); owned[kind][row.UID]=true
+        if kind=='Prebuilt' then prebuiltNames[row.name]=row.UID end
+    end
+    for _,row in ipairs(baseline.Records[kind]) do
+        local live=index[kind][row.UID]
+        if not live or live.name~=row.name then log('REFUSED: Core customization baseline was replaced'); return end
+    end
+end
+local categories={}
+if not rowsValid(target.Records.Categories) then log('REFUSED: missing Avatar customization categories'); return end
+for _,row in ipairs(target.Records.Categories) do
+    if categories[row.UID] then log('REFUSED: conflicting Avatar customization categories'); return end
+    categories[row.UID]=row
+    ownership[#ownership+1]='C:'..tostring(row.UID)
+end
+local added=0
+local packages={{'cars',62},{'incredibles',107},{'loneranger',47},{'monsters',77},
+    {'pirates',92},{'toybox',17},{'toystory',32}}
+local additions={Prebuilt={},Items={},Materials={}}
+for _,package in ipairs(packages) do
+    local source=original(package[1],package[2])
+    if not source then log('REFUSED: invalid original visitor customization'); return end
+    for _,kind in ipairs(kinds) do
+        local rows=source.Records[kind] or {}
+        if not rowsValid(rows) then log('REFUSED: invalid original visitor customization rows'); return end
+        for _,row in ipairs(rows) do
+            local previous=index[kind][row.UID]
+            if (previous and previous.name~=row.name) or
+               (kind=='Prebuilt' and prebuiltNames[row.name] and prebuiltNames[row.name]~=row.UID) then
+                log('REFUSED: conflicting visitor customization identifiers'); return
+            end
+            if not owned[kind][row.UID] then
+                ownership[#ownership+1]=tags[kind]..':'..tostring(row.UID); owned[kind][row.UID]=true
+            end
+            if not previous then
+                index[kind][row.UID]=row; planned[kind][#planned[kind]+1]=row
+                additions[kind][#additions[kind]+1]=row; added=added+1
+                if kind=='Prebuilt' then prebuiltNames[row.name]=row.UID end
+            end
+        end
+    end
+end
+-- Check the original visitor dependency closure before publishing any rows.
+for _,row in ipairs(additions.Prebuilt) do
+    if type(row.groups)~='table' then log('REFUSED: missing customization groups'); return end
+    for _,group in ipairs(row.groups) do
+        if type(group)~='table' or not categories[group[1]] or not index.Items[group[2]] or
+           (group[3]~=nil and group[3]~=-1) then log('REFUSED: unresolved customization group'); return end
+    end
+end
+for _,row in ipairs(additions.Items) do
+    if type(row.categories)~='table' or not categories[row.groupCategoryID] then
+        log('REFUSED: unresolved customization category'); return
+    end
+    for _,category in ipairs(row.categories) do
+        if not categories[category] then log('REFUSED: unresolved customization category'); return end
+    end
+    if row.materialUID and row.materialUID~=-1 and not index.Materials[row.materialUID] then
+        log('REFUSED: unresolved customization material'); return
+    end
+    for _,field in ipairs({'pieceUID','locatorID','defaultColorUID','colorSetUID'}) do
+        if row[field]~=nil and row[field]~=-1 then log('REFUSED: unsupported visitor customization dependency'); return end
+    end
+end
+for _,row in ipairs(additions.Materials) do
+    if type(row.setName)~='string' or row.setName=='' then log('REFUSED: invalid customization material set'); return end
+end
+if not LiteralCrab.CommitCharacterCustomization(table.concat(ownership,',')) then
+    log('REFUSED: visitor customization ownership could not be committed'); return
+end
+for _,kind in ipairs(kinds) do rawset(target.Records,kind,planned[kind]) end
+log('APPLIED: '..added..' missing visitor customization records; Core ownership and native identifiers retained')
+)lua";
+
     constexpr std::string_view munitionPatch = R"lua(
 local first, options, log, environment = ...
 local target = rawget(environment, "MunitionsTable")
@@ -141,7 +295,11 @@ if not LiteralCrab.has("RegisterPlaysetAvatars") then
 end
 local count = 0
 for _, actor in pairs(records) do
-    if type(actor) == "table" and rawget(actor, "Type") == "Avatar" and type(rawget(actor, "Name")) == "string" then
+    -- Playable cars are Vehicle/AvatarCar records. Without ownership they would take
+    -- the Cars playset's _PS form in a story playset instead of their Toy Box form.
+    local kind = type(actor) == "table" and rawget(actor, "Type")
+    local playable = kind == "Avatar" or (kind == "Vehicle" and rawget(actor, "SubType") == "AvatarCar")
+    if playable and type(rawget(actor, "Name")) == "string" then
         LiteralCrab.RegisterPlaysetAvatars(options.Playset, rawget(actor, "Name"))
         count = count + 1
     end
@@ -191,9 +349,10 @@ if changed > 0 then
 end
 )lua";
 
-    // avatarstats and cust_Avatar are not in this install. avatartools is requested by name
-    // because the Toy Box dependency map defines that group. The FX group is built only from
-    // Cho files already present on registered actors in this same chunk.
+    // avatartools is requested by name because the Toy Box dependency map defines
+    // that group. Pin the installed Core Avatar database in the core zone so its
+    // supplemented records outlive individual playsets. Cho files still come only
+    // from registered actors in this same chunk.
     constexpr std::string_view preloadPatch = R"lua(
 local first, options, log, environment = ...
 local function mapFrom(root)
@@ -208,6 +367,18 @@ local function mapFrom(root)
 end
 local map = mapFrom(first) or mapFrom(rawget(environment, "DataMap")) or mapFrom(environment)
 if type(map) ~= "table" then return end
+local zones=rawget(map,'Zone')
+local core=type(zones)=='table' and rawget(zones,'_core_') or nil
+if type(core)=='table' and LiteralCrab.has('CharacterCustomization') then
+    local files=rawget(core,'Files')
+    if type(files)=='table' then
+        local name='GameDB|gamedb/core/cust_avatar__lua.lua|1|cust'
+        local found=false
+        for _,file in ipairs(files) do if file==name then found=true; break end end
+        if not found then files[#files+1]=name end
+        log('APPLIED: Core Avatar customization retained across playset changes')
+    end
+end
 local function addInclude(record, name)
     local includes = rawget(record, "Includes")
     if type(includes) ~= "table" then
@@ -360,6 +531,8 @@ log("APPLIED: My Collection uses the All Characters list inside a playset")
 }
 
 void addCharacterFreedomPatches(mods::Index& index) {
+    index.addBuiltinPatch({"cust__lua.lua", "cust_avatar__lua.lua", "contains:Customization"},
+        "character_customization", std::string(customizationPatch), "{}");
     index.addBuiltinPatch({"munitions_avengers.lua", "munitions_guardians.lua", "munitions_spiderman.lua",
         "munitions_toybox.lua", "contains:MunitionsTable"}, "character_munitions", std::string(munitionPatch), "{}");
     index.addBuiltinPatch({"bitmasks.lua", "contains:PlayerControllable"}, "character_actor_types",

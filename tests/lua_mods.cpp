@@ -731,8 +731,14 @@ int main() {
             "a={Type='Avatar',Name='avg_blackwidow_ps'},"
             "b={Type='NPC',Name='av_sparkman'},"
             "c={Type='Avatar',DNA='characters/AVG_Hulk.dnax'},"
-            "d={Type='Avatar',Name='avg_hulk_ps'}}}";
+            "d={Type='Avatar',Name='avg_hulk_ps'},"
+            "e={Type='Vehicle',SubType='AvatarCar',Name='av_holly'},"
+            "f={Type='Vehicle',SubType='Traffic',Name='avg_taxi'},"
+            "g={Type='Vehicle',Name='avg_quinjet'}}}";
         lua_State* actors = runPatched(freedom, avengers, "@GameDB/Core/Avengers_Actors.lua");
+        CHECK(registeredAvatars.find("Avengers=av_holly;") != std::string::npos);
+        CHECK(registeredAvatars.find("avg_taxi") == std::string::npos);
+        CHECK(registeredAvatars.find("avg_quinjet") == std::string::npos);
         CHECK(registeredAvatars.find("Avengers=avg_blackwidow_ps;") != std::string::npos);
         CHECK(registeredAvatars.find("Avengers=avg_hulk_ps;") != std::string::npos);
         CHECK(registeredAvatars.find("av_sparkman") == std::string::npos);
@@ -1042,7 +1048,7 @@ int main() {
             CHECK(evaluate(stock, "Reader:GetCurrentFilter()=='@All_Hex' and UI_IsWorldAPlayset==keeper"));
             lua_close(stock);
         }
-        CHECK(logText.find("registered 2 Avengers avatar variants") != std::string::npos);
+        CHECK(logText.find("registered 3 Avengers avatar variants") != std::string::npos);
         CHECK(logText.find("play sets enable Toy Box and motion FX") != std::string::npos);
         CHECK(logText.find("common playset preload includes avatar tool actors") != std::string::npos);
         CHECK(logText.find("My Collection uses the All Characters list inside a playset") != std::string::npos);

@@ -32,6 +32,8 @@ struct Config {
     double toyBoxLimitScale = 1;
     bool toyBoxShare = false;
     bool charactersInAnyPlayset = false;
+    // Opt-in spawn, combat and exception diagnostics for character freedom.
+    bool traceCharacterFreedom = false;
     std::wstring toyBoxServers;
     unsigned toyBoxMaximum = 5000;
     unsigned toyBoxServerPackageMB = 32, toyBoxServerMirrorMB = 1024;
@@ -41,6 +43,8 @@ const Config& config() noexcept;
 const wchar_t* pluginDirectory() noexcept;
 void saveMode(Mode mode);
 void log(const char* format, ...);
+// Best-effort diagnostic sink: never waits for a log lock held by a faulting thread.
+void tryLog(const char* format, ...) noexcept;
 void flushLog();
 bool readable(const void* address, std::size_t length) noexcept;
 bool codeMatches(std::uintptr_t address, const char* pattern) noexcept;

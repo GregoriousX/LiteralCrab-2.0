@@ -8,9 +8,12 @@
 // that logic appended the foreign suffix. Native unlock/upgrade/suppression checks remain.
 #include "character_freedom.hpp"
 #include "character_munitions.hpp"
+#include "character_customization.hpp"
 #include "character_tools.hpp"
 #include "character_particles.hpp"
 #include "character_combat_trace.hpp"
+#include "character_crash_trace.hpp"
+#include "engine_profile.hpp"
 #include "character_freedom_policy.hpp"
 #include "character_profile.hpp"
 #include "common.hpp"
@@ -41,6 +44,8 @@ namespace {
     CharacterProfile::MessageFn originalMessage = nullptr;
     void* messageTarget = nullptr;
     volatile LONG messageEvents = 0;
+    // Last creation key seen by the variant hook; labels the next swap's exception window.
+    char lastActor[64] = "unknown";
 
     bool writeCode(void* address, const void* bytes, std::size_t size, unsigned char* saved) noexcept {
         DWORD old = 0;
@@ -108,9 +113,11 @@ namespace {
         } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
     }
     void __fastcall traceCreationMessage(void* self, void*, const char* name, void* data, std::uint32_t sender) {
-        const auto* event = messageEvents < 64 ? creationMessage(name) : nullptr;
-        const bool trace = event && InterlockedIncrement(&messageEvents) <= 64;
+        const auto* event = creationMessage(name);
+        const bool trace = event && messageEvents < 256 && InterlockedIncrement(&messageEvents) <= 256;
         if (trace) log("Character swap: BEGIN %s; actor=0x%08X.", event, sender);
+        // Every swap, whichever creation route it takes (Cars avatars included).
+        if (event && !std::strcmp(event, "IGPSwapKickoff")) armCharacterCrashTrace(lastActor, true);
         if (originalMessage) originalMessage(self, name, data, sender);
         if (trace) log("Character swap: END %s; actor=0x%08X.", event, sender);
     }
@@ -140,7 +147,7 @@ namespace {
         }
         messageTarget = target;
         messageEvents = 0;
-        log("Character swap: read-only creation message trace enabled (64 events); completion and input states unchanged.");
+        log("Character swap: read-only creation message trace enabled (256 events); completion and input states unchanged.");
     }
     struct ZoneView { char playset[96]; char suffix[32]; bool havePlayset; bool haveSuffix; };
     bool readZone(ZoneView* out) noexcept {
@@ -199,6 +206,10 @@ namespace {
     void __fastcall chooseAvatarVariant(void* self, void*, void* io) {
         char base[192]{};
         const bool haveBase = copyGenie(io, base, sizeof(base));
+        if (active && haveBase && config().traceCharacterFreedom) {
+            std::strncpy(lastActor, base, sizeof(lastActor) - 1);
+            lastActor[sizeof(lastActor) - 1] = '\0';
+        }
         if (originalVariant) originalVariant(self, io);
         if (!active || !haveBase || !base[0]) return;
         char result[192]{};
@@ -212,9 +223,9 @@ namespace {
         ReleaseSRWLockShared(&ownershipLock);
         const bool keepBase = visitor && zone.haveSuffix && CharacterPlaysets::suffixed(base, result, zone.suffix);
         if (keepBase && assignLiteral) assignLiteral(io, base);
-        if (visitor && variantEvents < 24 && InterlockedIncrement(&variantEvents) <= 24) {
-            log("Character freedom: visitor actor base=%s; native=%s; selected=%s; world=%s.",
-                base, result, keepBase ? base : result, zone.playset);
+        if (config().traceCharacterFreedom && variantEvents < 256 && InterlockedIncrement(&variantEvents) <= 256) {
+            log("Character freedom: actor base=%s; native=%s; selected=%s; world=%s; visitor=%d.",
+                base, result, keepBase ? base : result, zone.playset, visitor ? 1 : 0);
         }
     }
 
@@ -341,11 +352,18 @@ bool installCharacterFreedom(HMODULE host) {
     if (!playerRowsSupported ||
         !installCharacterTools(base,&playerToolOwner,config().modTrace))
         log("Character freedom: native tool compatibility unavailable; character admission remains enabled.");
-    installCreationTrace(base);
     if (!installCharacterParticles(base, config().modTrace))
         log("Character freedom: particle supplement unavailable; character admission remains enabled.");
-    if (!playerRowsSupported || !installCharacterCombatTrace(base, &playerToolOwner))
-        log("Character freedom: passive combat diagnostics unavailable.");
+    // Release behavior installs no diagnostic hooks or exception handlers.
+    if (config().traceCharacterFreedom) {
+        installCreationTrace(base);
+        if (!installCharacterCrashTrace(base, GameProfile::sizeOfImage, &tryLog))
+            log("Character freedom: passive visitor exception diagnostics unavailable.");
+        else
+            log("Character freedom: passive visitor and Crystal/Glow exception diagnostics enabled (45-second selection window); native exception handling retained.");
+        if (!playerRowsSupported || !installCharacterCombatTrace(base, &playerToolOwner))
+            log("Character freedom: passive combat diagnostics unavailable.");
+    }
     log("Character freedom: playset admission, actor lists and dependency maps opened; visitor actors keep their Toy Box form.");
     return true;
 }
@@ -353,6 +371,7 @@ bool installCharacterFreedom(HMODULE host) {
 void removeCharacterFreedom() {
     if (!active) return;
     active = false;
+    removeCharacterCrashTrace();
     removeCharacterCombatTrace();
     removeCharacterParticles();
     removeCharacterTools();
@@ -385,8 +404,10 @@ void addCharacterFreedomAdapters(mods::LuaApi& api, std::uintptr_t base) {
     if (length && length < 32768) {
         std::wstring path(hostPath, length);
         const auto slash = path.find_last_of(L"\\/");
-        if (slash != std::wstring::npos)
+        if (slash != std::wstring::npos) {
             bindCharacterMunitions(api, path.substr(0, slash + 1) + L"assets\\gamedb\\core\\core.zip", &log);
+            bindCharacterCustomization(api, path.substr(0, slash + 1) + L"assets\\gamedb", &log);
+        }
     }
 }
 }

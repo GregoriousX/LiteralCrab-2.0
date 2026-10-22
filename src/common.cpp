@@ -113,6 +113,7 @@ void openLogAndConfig(HMODULE module) {
     settings.toyBoxServerPackageMB = bounded(L"ServerMaxPackageMB", 32, 1, 1024);
     settings.toyBoxServerMirrorMB = bounded(L"ServerMirrorMB", 1024, 16, 65536);
     settings.charactersInAnyPlayset = GetPrivateProfileIntW(L"Gameplay", L"CharactersInAnyPlayset", 0, iniPath) != 0;
+    settings.traceCharacterFreedom = GetPrivateProfileIntW(L"Gameplay", L"TraceCharacterFreedom", 0, iniPath) != 0;
 }
 const Config& config() noexcept { return settings; }
 const wchar_t* pluginDirectory() noexcept { return directory.c_str(); }
@@ -140,6 +141,22 @@ void log(const char* format, ...) {
     if (std::strstr(buffer + prefix, "REFUSED") || std::strstr(buffer + prefix, "fault") ||
         std::strstr(buffer + prefix, "native exception"))
         FlushFileBuffers(logFile);
+    ReleaseSRWLockExclusive(&logLock);
+}
+void tryLog(const char* format, ...) noexcept {
+    if (logFile == INVALID_HANDLE_VALUE || !TryAcquireSRWLockExclusive(&logLock)) return;
+    char buffer[2048]{};
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    const int prefix=sprintf_s(buffer,"[%02u:%02u:%02u.%03u] ",now.wHour,now.wMinute,now.wSecond,now.wMilliseconds);
+    va_list args;
+    va_start(args,format);
+    vsnprintf_s(buffer+prefix,sizeof(buffer)-prefix-3,_TRUNCATE,format,args);
+    va_end(args);
+    strcat_s(buffer,"\r\n");
+    DWORD written{};
+    WriteFile(logFile,buffer,static_cast<DWORD>(strlen(buffer)),&written,nullptr);
+    FlushFileBuffers(logFile);
     ReleaseSRWLockExclusive(&logLock);
 }
 void flushLog() {

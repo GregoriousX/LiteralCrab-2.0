@@ -29,9 +29,11 @@ add_library(LiteralCrab SHARED
     src/character_freedom.cpp
     src/character_freedom_data.cpp
     src/character_munitions.cpp
+    src/character_customization.cpp
     src/character_tools.cpp
     src/character_particles.cpp
     src/character_combat_trace.cpp
+    src/character_crash_trace.cpp
     src/toyboxes/save_file.cpp
     src/toyboxes/library.cpp
     src/toyboxes/server.cpp
@@ -136,7 +138,7 @@ if(LITERALCRAB_DI2_TESTS)
         target_link_libraries(di2_toybox_share_tests PRIVATE lua51_reference)
         target_compile_definitions(di2_toybox_share_tests PRIVATE LITERALCRAB_CATALOGUE_TESTS)
         add_executable(di2_lua_mods_tests tests/lua_mods.cpp src/toybox_limits.cpp src/character_freedom_data.cpp
-            src/character_munitions.cpp src/mods/zip.cpp src/third_party/puff/puff.c
+            src/character_munitions.cpp src/character_customization.cpp src/mods/zip.cpp src/third_party/puff/puff.c
             src/mods/mod_index.cpp src/mods/lua_mods.cpp)
         target_include_directories(di2_lua_mods_tests PRIVATE src)
         target_compile_definitions(di2_lua_mods_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
@@ -144,6 +146,14 @@ if(LITERALCRAB_DI2_TESTS)
         target_compile_options(di2_lua_mods_tests PRIVATE /W4 /utf-8 /permissive-)
         target_link_libraries(di2_lua_mods_tests PRIVATE lua51_reference)
         add_test(NAME di2_lua_mods COMMAND di2_lua_mods_tests)
+        add_executable(di2_character_customization_tests tests/character_customization.cpp
+            src/character_freedom_data.cpp src/mods/mod_index.cpp src/mods/lua_mods.cpp
+            src/mods/zip.cpp src/third_party/puff/puff.c)
+        target_include_directories(di2_character_customization_tests PRIVATE src)
+        target_compile_definitions(di2_character_customization_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(di2_character_customization_tests PRIVATE /W4 /utf-8 /permissive-)
+        target_link_libraries(di2_character_customization_tests PRIVATE lua51_reference)
+        add_test(NAME di2_character_customization COMMAND di2_character_customization_tests)
     endif()
     add_executable(di2_policy_tests tests/policy.cpp)
     target_include_directories(di2_policy_tests PRIVATE src)
@@ -175,6 +185,12 @@ if(LITERALCRAB_DI2_TESTS)
     target_compile_options(di2_character_combat_trace_tests PRIVATE /W4 /utf-8 /permissive-)
     target_link_libraries(di2_character_combat_trace_tests PRIVATE user32)
     add_test(NAME di2_character_combat_trace COMMAND di2_character_combat_trace_tests)
+
+    add_executable(di2_character_crash_trace_tests tests/character_crash_trace.cpp)
+    target_include_directories(di2_character_crash_trace_tests PRIVATE src)
+    target_compile_definitions(di2_character_crash_trace_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(di2_character_crash_trace_tests PRIVATE /W4 /utf-8 /permissive-)
+    add_test(NAME di2_character_crash_trace COMMAND di2_character_crash_trace_tests)
 
     add_executable(di2_frame_pacer_tests tests/frame_pacer.cpp src/frame_pacer.cpp)
     target_include_directories(di2_frame_pacer_tests PRIVATE src)
