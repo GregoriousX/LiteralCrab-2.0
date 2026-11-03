@@ -323,22 +323,33 @@ bool installCharacterFreedom(HMODULE host) {
     }
     creationTarget = target;
     const unsigned char force[] = {0xB3, 0x01};
-    wroteActor = writeCode(reinterpret_cast<void*>(base + CharacterProfile::actorListEdit), force, 2, savedActor);
-    wroteMaps = wroteActor && writeCode(reinterpret_cast<void*>(base + CharacterProfile::dataMapEdit), force, 2, savedMaps);
+    // Diagnostic only: keep the native current-playset actor lists and dependency maps.
+    const bool loadAll = !builtinDisabled("character_load_all");
+    if (!loadAll) log("Character freedom: loading every actor list and dependency map skipped by DisableBuiltin.");
+    wroteActor = loadAll && writeCode(reinterpret_cast<void*>(base + CharacterProfile::actorListEdit), force, 2, savedActor);
+    wroteMaps = loadAll && wroteActor &&
+        writeCode(reinterpret_cast<void*>(base + CharacterProfile::dataMapEdit), force, 2, savedMaps);
     // Skip the rejection for a blank avatarPlayset, not for an empty avatar ID.
     // Earlier required-avatar/ability, car and death checks still run. Both Genie strings
     // are constructed before this branch and still follow the original cleanup path.
     const unsigned char admitBlank[] = {0xEB, static_cast<unsigned char>(
         CharacterProfile::admissionArguments - (CharacterProfile::emptyPlaysetJump + 2))};
-    wroteEmpty = wroteMaps && writeCode(reinterpret_cast<void*>(base + CharacterProfile::emptyPlaysetJump),
-                                       admitBlank, sizeof(admitBlank), savedEmpty);
+    // Diagnostic only: keep the native playset admission code.
+    const bool admission = !builtinDisabled("character_admission");
+    if (!admission) log("Character freedom: playset admission patches skipped by DisableBuiltin.");
+    wroteEmpty = admission && (wroteMaps || !loadAll) &&
+        writeCode(reinterpret_cast<void*>(base + CharacterProfile::emptyPlaysetJump), admitBlank, sizeof(admitBlank), savedEmpty);
     unsigned char call[5] = {0xE8};
     const auto site = base + CharacterProfile::matchCall;
     const auto relative = static_cast<std::int32_t>(
         reinterpret_cast<std::uintptr_t>(&admitAnyPlayset) - (site + 5));
     std::memcpy(call + 1, &relative, 4);
-    wroteCall = wroteEmpty && writeCode(reinterpret_cast<void*>(site), call, 5, savedCall);
-    if (!wroteCall || MH_EnableHook(target) != MH_OK) {
+    wroteCall = admission && wroteEmpty && writeCode(reinterpret_cast<void*>(site), call, 5, savedCall);
+    const bool admitted = wroteCall || (!admission && (wroteMaps || !loadAll));
+    // Diagnostic only: leave the native avatar-variant choice unhooked.
+    const bool variantHook = !builtinDisabled("character_variant");
+    if (!variantHook) log("Character freedom: avatar variant hook skipped by DisableBuiltin.");
+    if (!admitted || (variantHook && MH_EnableHook(target) != MH_OK)) {
         restorePatches();
         MH_DisableHook(target);
         MH_RemoveHook(target);
@@ -349,10 +360,14 @@ bool installCharacterFreedom(HMODULE host) {
     active = true;
     const bool playerRowsSupported = codeMatches(base+0xC9F600,"8B 83 E8 00 00 00 8B 44 30 40") &&
         codeMatches(base+0xF197A0,"B8 04 00 00 00 C3");
-    if (!playerRowsSupported ||
+    if (builtinDisabled("character_tools"))
+        log("Character freedom: native tool compatibility skipped by DisableBuiltin.");
+    else if (!playerRowsSupported ||
         !installCharacterTools(base,&playerToolOwner,config().modTrace))
         log("Character freedom: native tool compatibility unavailable; character admission remains enabled.");
-    if (!installCharacterParticles(base, config().modTrace))
+    if (builtinDisabled("character_particles"))
+        log("Character freedom: particle supplement skipped by DisableBuiltin.");
+    else if (!installCharacterParticles(base, config().modTrace))
         log("Character freedom: particle supplement unavailable; character admission remains enabled.");
     // Release behavior installs no diagnostic hooks or exception handlers.
     if (config().traceCharacterFreedom) {
@@ -389,6 +404,10 @@ void removeCharacterFreedom() {
 }
 
 void addCharacterFreedomAdapters(mods::LuaApi& api, std::uintptr_t base) {
+    if (builtinDisabled("character_adapters")) {
+        log("Character freedom: Lua adapters skipped by DisableBuiltin.");
+        return;
+    }
     toLString = api.toLString;
     pushBoolean = nullptr;
     if (codeMatches(base + CharacterProfile::pushBoolean, CharacterProfile::pushBooleanPattern)) {

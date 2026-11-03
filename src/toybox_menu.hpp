@@ -101,8 +101,65 @@ end
 log("APPLIED: offline local/server Toy Box categories in DI2 UGCTarget")
 )lua";
 
-inline constexpr std::string_view toyBoxShareCataloguePatch = R"lua(
+// The native save list also returns the imported sets to every ordinary save/load screen.
+// GameLoad, GameSave and DoorSelect share GameSaveLoadUGCBase; only the Toy Box Share
+// catalogue keeps imported rows, so player saves are listed as in the unmodified game.
+// The catalogue patch also targets gamesaveloadugcbase.lua, so the filter is in place before any
+// save list; on GameLoad it applies again, idempotently.
+#define LITERALCRAB_TOYBOX_SAVE_LIST_FILTER R"lua(
+local function literalCrabFilterSaveList(menu, log)
+if type(menu) ~= "table" or type(menu.UpdateListIndex) ~= "function" or type(menu.UpdateUIList) ~= "function" or
+    type(menu.ClearList) ~= "function" or type(menu.UpdatePagingInfo) ~= "function" or
+    not LiteralCrab.has("ToyBoxes") then
+    log("FALLBACK: DI2 save list ABI differs; imported Toy Boxes may appear among saves") return
+end
+if rawget(menu, "literalCrabSaveList") then return end
+rawset(menu, "literalCrabSaveList", true)
+local clearList, updateListIndex, updateUIList, updatePagingInfo =
+    menu.ClearList, menu.UpdateListIndex, menu.UpdateUIList, menu.UpdatePagingInfo
+local function imported(data)
+    local slot = type(data) == "table" and tonumber(data.slotset)
+    return slot ~= nil and LiteralCrab.ToyBoxes("imported", slot) == true
+end
+menu.ClearList = function(self, ...)
+    if not self.literalCrabCatalogue then self.literalCrabSkipped = 0 end
+    return clearList(self, ...)
+end
+menu.UpdateListIndex = function(self, data, ...)
+    if self.literalCrabCatalogue or not imported(data) then return updateListIndex(self, data, ...) end
+    self.literalCrabSkipped = (self.literalCrabSkipped or 0) + 1
+end
+menu.UpdateUIList = function(self, data, ...)
+    local skipped = self.literalCrabSkipped or 0
+    if self.literalCrabCatalogue or skipped == 0 or type(data) ~= "table" then return updateUIList(self, data, ...) end
+    local copy = {}
+    for key, value in pairs(data) do copy[key] = value end
+    -- Report the counts the game would have produced without the imported sets.
+    if type(copy.count) == "number" then copy.count = math.max(0, copy.count - skipped) end
+    if type(copy.maxCount) == "number" then copy.maxCount = math.max(0, copy.maxCount - skipped) end
+    log("FILTERED: " .. tostring(skipped) .. " imported Toy Box(es) kept out of " .. tostring(self.menuName or "a save list"))
+    return updateUIList(self, copy, ...)
+end
+menu.UpdatePagingInfo = function(self, ...)
+    local result = updatePagingInfo(self, ...)
+    local skipped = self.literalCrabSkipped or 0
+    if not self.literalCrabCatalogue and skipped > 0 and type(self.clientTotalItems) == "number" and
+        (tonumber(self.clientNumPages) or 1) <= 1 then
+        self.clientTotalItems = math.max(0, self.clientTotalItems - skipped)
+        if type(self.clientBottomIndx) == "number" then
+            self.clientBottomIndx = math.min(self.clientBottomIndx, self.clientTotalItems)
+        end
+    end
+    return result
+end
+log("APPLIED: imported Toy Boxes kept out of ordinary DI2 save lists")
+end
+)lua"
+
+inline constexpr std::string_view toyBoxShareCataloguePatch = LITERALCRAB_TOYBOX_SAVE_LIST_FILTER R"lua(
 local menu, _, log = ...
+if type(GameSaveLoadUGCBase) == "table" then literalCrabFilterSaveList(GameSaveLoadUGCBase, log) end
+if menu == GameSaveLoadUGCBase then return end -- The base class only receives the filter.
 if type(menu) ~= "table" or type(menu.onEnter) ~= "function" or type(menu.RequestList) ~= "function" or
     not LiteralCrab.has("ToyBoxes") then
     log("FALLBACK: DI2 catalogue list ABI differs") return
@@ -210,4 +267,5 @@ menu.onKeyDown = function(self, key, ...)
 end
 log("APPLIED: native GameLoad catalogue for imported DI2 Toy Boxes")
 )lua";
+
 }

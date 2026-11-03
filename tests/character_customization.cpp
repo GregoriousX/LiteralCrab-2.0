@@ -137,9 +137,9 @@ int main() {
     execute(state,"assert(Data.Databases[1].Records.Materials[2].setName=='Modded' and #Data.Databases[1].Records.Materials==2)");
     lua_close(state);
     state=patched("DataMap={Playset={},Zone={_core_={Files={'Original'}}}}","@coredatamap.lua");
-    execute(state,"assert(#DataMap.Zone._core_.Files==2 and DataMap.Zone._core_.Files[1]=='Original' and DataMap.Zone._core_.Files[2]=='GameDB|gamedb/core/cust_avatar__lua.lua|1|cust')");
+    execute(state,"assert(#DataMap.Zone._core_.Files==4 and DataMap.Zone._core_.Files[1]=='Original' and DataMap.Zone._core_.Files[2]=='GameDB|gamedb/core/cust_avatar__lua.lua|1|cust' and DataMap.Zone._core_.Files[3]=='Audio|rumpusvehicles.fev' and DataMap.Zone._core_.Files[4]=='Audio|rumpuscarbody.fev')");
     check(run(state,"return DataMap","@coredatamap.lua",1)==0,"Core residency request repeats safely");
-    lua_settop(state,0);execute(state,"assert(#DataMap.Zone._core_.Files==2)");lua_close(state);
+    lua_settop(state,0);execute(state,"assert(#DataMap.Zone._core_.Files==4)");lua_close(state);
 
     const char* exe=std::getenv("DI2_EXE");
     const auto gameDb=std::filesystem::path(exe && exe[0] ? exe : "DisneyInfinity2.exe").parent_path()/"assets"/"gamedb";

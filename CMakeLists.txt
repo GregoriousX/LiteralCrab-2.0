@@ -25,6 +25,7 @@ set(MINHOOK
 add_library(LiteralCrab SHARED
     src/mods.cpp
     src/toybox_limits.cpp
+    src/city_view.cpp
     src/toybox_share.cpp
     src/character_freedom.cpp
     src/character_freedom_data.cpp
@@ -53,6 +54,7 @@ add_library(LiteralCrab SHARED
     src/gamma.cpp
     src/startup.cpp
     src/camera.cpp
+    src/draw_distance.cpp
     src/controller.cpp
     src/main.cpp
     exports.def
@@ -137,7 +139,7 @@ if(LITERALCRAB_DI2_TESTS)
         target_compile_options(lua51_reference PRIVATE /W0)
         target_link_libraries(di2_toybox_share_tests PRIVATE lua51_reference)
         target_compile_definitions(di2_toybox_share_tests PRIVATE LITERALCRAB_CATALOGUE_TESTS)
-        add_executable(di2_lua_mods_tests tests/lua_mods.cpp src/toybox_limits.cpp src/character_freedom_data.cpp
+        add_executable(di2_lua_mods_tests tests/lua_mods.cpp src/toybox_limits.cpp src/city_view.cpp src/character_freedom_data.cpp
             src/character_munitions.cpp src/character_customization.cpp src/mods/zip.cpp src/third_party/puff/puff.c
             src/mods/mod_index.cpp src/mods/lua_mods.cpp)
         target_include_directories(di2_lua_mods_tests PRIVATE src)
@@ -146,6 +148,14 @@ if(LITERALCRAB_DI2_TESTS)
         target_compile_options(di2_lua_mods_tests PRIVATE /W4 /utf-8 /permissive-)
         target_link_libraries(di2_lua_mods_tests PRIVATE lua51_reference)
         add_test(NAME di2_lua_mods COMMAND di2_lua_mods_tests)
+        add_executable(di2_city_view_tests tests/city_view.cpp src/city_view.cpp src/mods/zip.cpp
+            src/third_party/puff/puff.c src/mods/mod_index.cpp src/mods/lua_mods.cpp)
+        target_include_directories(di2_city_view_tests PRIVATE src)
+        target_compile_definitions(di2_city_view_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+        target_compile_definitions(di2_city_view_tests PRIVATE LITERALCRAB_TEST_ROOT="${CMAKE_CURRENT_BINARY_DIR}/test-data")
+        target_compile_options(di2_city_view_tests PRIVATE /W4 /utf-8 /permissive-)
+        target_link_libraries(di2_city_view_tests PRIVATE lua51_reference)
+        add_test(NAME di2_city_view COMMAND di2_city_view_tests)
         add_executable(di2_character_customization_tests tests/character_customization.cpp
             src/character_freedom_data.cpp src/mods/mod_index.cpp src/mods/lua_mods.cpp
             src/mods/zip.cpp src/third_party/puff/puff.c)

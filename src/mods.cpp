@@ -6,6 +6,7 @@
 #include "engine_profile.hpp"
 #include "asset_loader.hpp"
 #include "toybox_limits.hpp"
+#include "city_view.hpp"
 #include "toybox_share.hpp"
 #include "character_freedom.hpp"
 #include "character_freedom_data.hpp"
@@ -71,8 +72,13 @@ bool installMods(HMODULE host) {
             }
         }
         for (const auto& message : messages) log("%s", message.c_str());
+        index.disabledBuiltins = disabledBuiltinLabels();
+        for (const auto& label : index.disabledBuiltins)
+            log("Mods: diagnostic DisableBuiltin skips built-in patch '%s'.", label.c_str());
         if (config().mods && config().charactersInAnyPlayset) installCharacterFreedom(host);
         addToyBoxLimits(index, config().toyBoxLimitScale);
+        addCityView(index, config().showWholeCity);
+        addParkedCarDistance(index, config().parkedCarDistance);
         if (toyBoxShareActive()) {
             index.addBuiltinPatch({"presentation/toyboxselectmenu.lua"}, "toybox_share",
                 std::string(toyBoxShareMenuPatch), "{}");
@@ -80,7 +86,7 @@ bool installMods(HMODULE host) {
                 std::string(toyBoxSharePlaysetPatch), "{}");
             index.addBuiltinPatch({"presentation/ugctarget.lua"}, "toybox_share_categories",
                 std::string(toyBoxShareCategoriesPatch), "{}");
-            index.addBuiltinPatch({"presentation/gameload.lua"}, "toybox_share_catalogue",
+            index.addBuiltinPatch({"presentation/gameload.lua", "presentation/gamesaveloadugcbase.lua"}, "toybox_share_catalogue",
                 std::string(toyBoxShareCataloguePatch), "{}");
         }
         if (characterFreedomActive()) addCharacterFreedomPatches(index);

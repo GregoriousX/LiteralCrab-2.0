@@ -133,6 +133,36 @@ struct GameProfile {
         "0F 28 C1 88 5C 24 0A 53 51 F3 0F 11 04 24 6A 01 50 8D 4C 24 1C E8 ?? ?? ?? ?? "
         "8D 4C 24 0A 51 8D 4C 24 10 E8 ?? ?? ?? ?? 46 83 FE 03 7C 9E";
 
+    // Visibility query setup. Each frustum takes its contribution pop and fade radii
+    // (1280x720 pixels) from two static tables; entry 0 is the main view, 1..3 the
+    // shadow cascades. Only this code reads the tables.
+    static constexpr std::uint32_t detailCullRva = 0xBD495;
+    static constexpr const char* detailCullPattern =
+        "F3 0F 10 15 ?? ?? ?? ?? F3 0F 10 9C 24 C8 00 00 00 F3 0F 59 15 ?? ?? ?? ?? "
+        "8D 48 01 89 8E 30 03 00 00 F3 0F 10 0C 85 ?? ?? ?? ?? F3 0F 10 04 85 ?? ?? ?? ??";
+    static constexpr unsigned detailPixelOperand = 0x15, detailPopOperand = 0x27, detailFadeOperand = 0x30;
+    static constexpr std::uint32_t detailPixelRva = 0x11C0194;
+    static constexpr std::uint32_t detailPopRva = 0x1481F6C, detailFadeRva = 0x1481F5C;
+    static constexpr float detailPopTable[4] = {5.f, 5.f, 15.f, 25.f};
+    static constexpr float detailFadeTable[4] = {10.f, 5.001f, 15.001f, 25.001f};
+
+    // ExpendablesManager constructor tail: squared pop-in (7800) and pop-out (8000) distances
+    // for street props are loaded from shared constants into the manager at +4 and +8.
+    // The 8000 constant has other readers, so the option redirects the two operands instead.
+    static constexpr std::uint32_t propCtorRva = 0xED71C0;
+    static constexpr std::uint32_t propStoreRva = 0xED7455;
+    static constexpr const char* propStorePattern =
+        "F3 0F 10 05 ?? ?? ?? ?? 8B 4C 24 1C F3 0F 11 46 04 F3 0F 10 05 ?? ?? ?? ?? "
+        "89 86 BC 00 00 00 5F F3 0F 11 46 08";
+    static constexpr unsigned propPopinOperand = 4, propPopoutOperand = 0x15;
+    static constexpr unsigned propPopinField = 4, propPopoutField = 8;
+    static constexpr std::uint32_t propPopinRva = 0x1325D9C, propPopoutRva = 0x12C18F8;
+    // Game-systems setup: allocates the manager, calls the constructor, stores the pointer.
+    static constexpr std::uint32_t propCtorCaller = 0x92032A;
+    static constexpr std::uint32_t propGlobalStore = 0x920343;
+    static constexpr const char* propGlobalStorePattern = "A3 ?? ?? ?? ??";
+    static constexpr std::uint32_t propGlobalRva = 0x16B5218;
+
     // TypeProperty<CameraReturn>::Get copies the 0x38-byte value out. Delay is the float at +0x20.
     static constexpr std::uint32_t cameraGetRva = 0xF13300;
     static constexpr std::uint32_t cameraGetSlot = 0x1328754;

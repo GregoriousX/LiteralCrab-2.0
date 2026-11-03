@@ -6,6 +6,8 @@
 #include <set>
 #include <array>
 #include <cstdio>
+#include <iterator>
+#include <string_view>
 #ifdef LITERALCRAB_CATALOGUE_TESTS
 extern "C" {
 #include "lua.h"
@@ -21,6 +23,69 @@ static unsigned catalogueCount(const char* category) {
     const auto status=lua_pcall(state,1,1,0);
     const auto count=!status && lua_istable(state,-1) ? static_cast<unsigned>(lua_objlen(state,-1)) : UINT_MAX;
     lua_close(state);return count;
+}
+static int toyBoxesHas(lua_State* state) { lua_pushboolean(state,std::string_view(luaL_checkstring(state,1))=="ToyBoxes"); return 1; }
+static int ignoreLog(lua_State*) { return 0; }
+// Runs the save-list patch on the game's own GameSaveLoadUGCBase bytecode and lists slot 1
+// (a player save) and slot 301 (the imported set) through the native callbacks. Returns the
+// listed slots, "skip" without the optional installed fixture, or "error: ...".
+static std::string savedList(const char* catalogue,bool viaGameLoad=false) {
+    std::ifstream in(std::filesystem::path(LITERALCRAB_TEST_ROOT)/"installed/gamesaveloadugcbase-le.lua",std::ios::binary);
+    if(!in) return "skip";
+    const std::string code(std::istreambuf_iterator<char>(in),{});
+    auto* state=luaL_newstate(); luaL_openlibs(state);
+    crabe::mods::LuaApi api;
+    api.loadBuffer=&luaL_loadbuffer; api.pcall=&lua_pcall; api.toLString=&lua_tolstring;
+    crabe::di2::bindToyBoxCatalogue(api);
+    std::string result;
+    const auto fail=[&] { result="error: "+std::string(lua_tostring(state,-1) ? lua_tostring(state,-1) : "?"); };
+    if(luaL_dostring(state,R"lua(
+        platform='TARGET_WIN32'
+        local base={}
+        package.preload.ClassFactory=function() return {CreateClass=function(name,parent)
+            return setmetatable({superClass=function() return parent end},{__index=parent}) end} end
+        package.preload.MenuBase=function() return base end
+        package.preload.FSM_Standard=function() return {} end
+        UGC_GetClientPageSize=function() return 1,1,2,1,2,2 end
+        LiteralCrab={}
+    )lua")) fail();
+    else {
+        lua_getglobal(state,"LiteralCrab");
+        lua_pushcfunction(state,&toyBoxesHas); lua_setfield(state,-2,"has");
+        lua_pushcfunction(state,&crabe::di2::toyBoxCatalogue); lua_setfield(state,-2,"ToyBoxes");
+        lua_pop(state,1);
+        if(luaL_loadbuffer(state,code.data(),code.size(),"=GameSaveLoadUGCBase") || lua_pcall(state,0,1,0)) fail();
+        else {
+            // The catalogue patch runs on the base class itself and, from GameLoad, on its global.
+            const auto patch=crabe::di2::toyBoxShareCataloguePatch;
+            if(luaL_loadbuffer(state,patch.data(),patch.size(),"=save list") ) fail();
+            else {
+                if(viaGameLoad) lua_newtable(state); else lua_pushvalue(state,-2);
+                lua_pushnil(state); lua_pushcfunction(state,&ignoreLog);
+                if(lua_pcall(state,3,0,0)) fail();
+                else {
+                    lua_setglobal(state,"Class");
+                    lua_pushstring(state,catalogue); lua_setglobal(state,"Catalogue");
+                    if(luaL_dostring(state,R"lua(
+                        local function noop() end
+                        local menu=setmetatable({allowUpdate=true,listData={},selectedId=1,menuName='GameLoad',
+                            SetFocus=noop,Rebuild=noop,UpdateDetailsPanelData=noop,RequestScreenShot=noop},{__index=Class})
+                        if Catalogue~='' then menu.literalCrabCatalogue=Catalogue end
+                        Class:ClearList(); menu:ClearList()
+                        for indx,slot in ipairs({1,301}) do
+                            menu:UpdateListIndex({slotset=slot,indx=indx-1,name='Box'..slot,playset='ToyBox',timePlayed=0,slotlevel=0})
+                        end
+                        menu:UpdateUIList({count=2,maxCount=2})
+                        local out={}
+                        for _,row in ipairs(menu.listData) do out[#out+1]=tostring(row.slotset)..'@'..tostring(row.indx) end
+                        return table.concat(out,',')..'/'..tostring(menu.clientTotalItems)
+                    )lua")) fail();
+                    else result=lua_tostring(state,-1);
+                }
+            }
+        }
+    }
+    lua_close(state); return result;
 }
 #endif
 namespace fs=std::filesystem;
@@ -116,6 +181,14 @@ int main() {
     }
     check(createFile((folder/"SRR301A").string().c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_FLAG_DELETE_ON_CLOSE,nullptr)==
         INVALID_HANDLE_VALUE && GetLastError()==ERROR_ACCESS_DENIED,"delete-on-close refused");
+#ifdef LITERALCRAB_CATALOGUE_TESTS
+    if(const auto ordinary=savedList(""); ordinary!="skip") {
+        if(ordinary.rfind("error",0)==0) std::fprintf(stderr,"%s\n",ordinary.c_str());
+        check(ordinary=="1@0/1","ordinary native save list keeps only player saves");
+        check(savedList("local")=="1@0,301@1/2","catalogue instances still receive imported native sets");
+        check(savedList("",true)=="1@0/1","GameLoad target also filters the shared save-list base class");
+    }
+#endif
     check(deleteFile((folder/"SRR301A").string().c_str()),"delete hides the virtual box");
     check(deleteFile((folder/"SHRR301A").string().c_str()),"native multi-file deletion remains successful after hiding");
     check(fs::exists(root/"cache/box.u"),"menu delete retains cache and source");
@@ -131,6 +204,10 @@ int main() {
     check(!listing(pattern).count("SHRR301A"),"real world collision excludes whole virtual box");
 #ifdef LITERALCRAB_CATALOGUE_TESTS
     check(catalogueCount("local")==0,"real world collision excluded from native Lua catalogue");
+#endif
+#ifdef LITERALCRAB_CATALOGUE_TESTS
+    if(const auto ordinary=savedList(""); ordinary!="skip")
+        check(ordinary=="1@0,301@1/2","a real save in an imported slot stays in the ordinary list");
 #endif
     auto handle=createFile((folder/"SRR301B").string().c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
     check(handle!=INVALID_HANDLE_VALUE && readHandle(handle)=="real slot wins","real files override all virtual aliases");

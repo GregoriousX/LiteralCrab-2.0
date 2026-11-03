@@ -352,6 +352,8 @@ Index Index::load(const std::wstring& modsRoot, std::vector<std::string>& messag
 void Index::addBuiltinPatch(std::initializer_list<std::string_view> chunks, std::string_view label, std::string body,
     std::string_view options) {
     if (!chunks.size() || scripts.size() >= maxScripts || mods.size() >= maxMods) return;
+    for (const auto& disabled : disabledBuiltins)
+        if (disabled.size() == label.size() && !_strnicmp(disabled.data(), label.data(), label.size())) return;
     const auto modIndex = static_cast<std::uint16_t>(mods.size());
     mods.push_back({"LiteralCrab", std::string(label), {}, 1, {}});
     Script script;

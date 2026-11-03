@@ -192,6 +192,50 @@ int main() {
     check(read32(file, fileOffset(sections, GameProfile::cameraGetSlot)) == imageBase + GameProfile::cameraGetRva, "camera return getter slot");
     expectPattern(file, sections, GameProfile::cameraDelayReaderRva, GameProfile::cameraDelayReaderPattern, "camera delay reader");
     check(read32(file, fileOffset(sections, GameProfile::cameraDelayReaderRva + 1)) == imageBase + GameProfile::cameraDelayNameRva, "camera delay field name");
+    expectPattern(file, sections, GameProfile::detailCullRva, GameProfile::detailCullPattern, "visibility pop/fade setup");
+    check(read32(file, fileOffset(sections, GameProfile::detailCullRva + GameProfile::detailPixelOperand)) == imageBase + GameProfile::detailPixelRva,
+          "visibility setup scales by the 1280x720 pixel constant");
+    float pixel{};
+    const auto pixelBits = read32(file, fileOffset(sections, GameProfile::detailPixelRva));
+    std::memcpy(&pixel, &pixelBits, 4);
+    check(pixel == 1.f / (1280.f * 720.f), "pixel constant is 1/(1280*720)");
+    check(read32(file, fileOffset(sections, GameProfile::detailCullRva + GameProfile::detailPopOperand)) == imageBase + GameProfile::detailPopRva,
+          "visibility setup reads the pop table");
+    check(read32(file, fileOffset(sections, GameProfile::detailCullRva + GameProfile::detailFadeOperand)) == imageBase + GameProfile::detailFadeRva,
+          "visibility setup reads the fade table");
+    check(std::memcmp(file.data() + fileOffset(sections, GameProfile::detailPopRva), GameProfile::detailPopTable, 16) == 0,
+          "native pop table");
+    check(std::memcmp(file.data() + fileOffset(sections, GameProfile::detailFadeRva), GameProfile::detailFadeTable, 16) == 0,
+          "native fade table");
+    {
+        // Only the setup code may reference the tables, so writing them changes nothing else.
+        const auto countRefs = [&](std::uint32_t rva) {
+            const std::uint32_t value = imageBase + rva;
+            unsigned count{};
+            for (std::size_t i = 0; i + 4 <= file.size(); ++i)
+                if (std::memcmp(file.data() + i, &value, 4) == 0) ++count;
+            return count;
+        };
+        check(countRefs(GameProfile::detailPopRva) == 1 && countRefs(GameProfile::detailFadeRva) == 1,
+              "pop and fade tables have one reader");
+    }
+    expectPattern(file, sections, GameProfile::propStoreRva, GameProfile::propStorePattern, "expendables distance stores");
+    check(read32(file, fileOffset(sections, GameProfile::propStoreRva + GameProfile::propPopinOperand)) == imageBase + GameProfile::propPopinRva,
+          "expendables pop-in operand");
+    check(read32(file, fileOffset(sections, GameProfile::propStoreRva + GameProfile::propPopoutOperand)) == imageBase + GameProfile::propPopoutRva,
+          "expendables pop-out operand");
+    {
+        float popin{}, popout{};
+        const auto popinBits = read32(file, fileOffset(sections, GameProfile::propPopinRva));
+        const auto popoutBits = read32(file, fileOffset(sections, GameProfile::propPopoutRva));
+        std::memcpy(&popin, &popinBits, 4);
+        std::memcpy(&popout, &popoutBits, 4);
+        check(popin == 7800.f && popout == 8000.f, "native expendables squared distances");
+    }
+    expectCall(file, sections, GameProfile::propCtorCaller, GameProfile::propCtorRva, "systems setup constructs expendables manager");
+    expectPattern(file, sections, GameProfile::propGlobalStore, GameProfile::propGlobalStorePattern, "expendables manager pointer store");
+    check(read32(file, fileOffset(sections, GameProfile::propGlobalStore + 1)) == imageBase + GameProfile::propGlobalRva,
+          "expendables manager global");
     const auto table = fileOffset(sections, 0x1481B38);
     const std::uint32_t modes[][2] = {{960,540},{1024,576},{1136,640},{1280,720},{1360,768},{1366,768},{1600,900},{1920,1080},{2560,1440}};
     for (unsigned index = 0; index < 9; ++index) {

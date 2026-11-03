@@ -177,5 +177,20 @@ int main() {
     check(!CharacterPlaysets::suffixed("avg_blackwidow", "spd_fallback", "_ps"), "a fallback replacement is left alone");
     check(!CharacterPlaysets::suffixed("avg_blackwidow", "avg_blackwidow", "_ps"), "an unchanged base name is left alone");
     check(!CharacterPlaysets::suffixed("avg_blackwidow", "avg_blackwidow_ps", ""), "an empty suffix is not stripped");
+    check(clampDetailDistance(1.f) == 0.f && clampDetailDistance(0.5f) == 0.f, "detail distance 1 or less is native");
+    check(clampDetailDistance(NAN) == 0.f && clampDetailDistance(INFINITY) == 0.f, "non-finite detail distance is native");
+    check(clampDetailDistance(2.5f) == 2.5f && clampDetailDistance(20.f) == 8.f, "detail distance is clamped to 8");
+    const auto nativeCull = detailCullRadii(0.f);
+    check(nativeCull.pop == 5.f && nativeCull.fade == 10.f, "native main-view pop/fade radii");
+    const auto doubled = detailCullRadii(2.f);
+    check(doubled.pop == 2.5f && doubled.fade == 5.f, "doubling the distance halves both radii");
+    const auto widest = detailCullRadii(100.f);
+    check(widest.pop == 0.625f && widest.fade == 1.25f && widest.fade > widest.pop, "clamped radii keep a finite fade band");
+    check(clampPropDistance(1.f) == 0.f && clampPropDistance(NAN) == 0.f, "prop distance 1 or invalid is native");
+    check(clampPropDistance(2.f) == 2.f && clampPropDistance(9.f) == 3.f, "prop distance is clamped to 3");
+    const auto nativeProps = propRadii(0.f);
+    check(nativeProps.popinSquared == 7800.f && nativeProps.popoutSquared == 8000.f, "native expendable distances");
+    const auto doubledProps = propRadii(2.f);
+    check(doubledProps.popinSquared == 31200.f && doubledProps.popoutSquared == 32000.f, "doubling props scales squared distances by 4");
     std::printf("PASS: %d policy checks\n",checks);
 }

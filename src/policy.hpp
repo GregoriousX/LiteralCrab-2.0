@@ -26,6 +26,36 @@ inline float clampReturnDelay(float seconds) noexcept {
     if (!std::isfinite(seconds) || seconds < 0.f) return -1.f;
     return seconds > 3600.f ? 3600.f : seconds;
 }
+// [Display] DetailDistance. The main view hides an object whose bounding sphere covers
+// less than a 5-pixel radius at 1280x720 and fades it in up to 10 pixels. Dividing both
+// radii by the multiplier keeps the 2:1 fade band and moves the cut that many times farther.
+// 0 means native: nothing is written.
+inline float clampDetailDistance(float multiplier) noexcept {
+    if (!std::isfinite(multiplier) || multiplier <= 1.f) return 0.f;
+    return multiplier > 8.f ? 8.f : multiplier;
+}
+struct DetailCull { float pop, fade; };
+inline DetailCull detailCullRadii(float multiplier) noexcept {
+    constexpr float nativePop = 5.f, nativeFade = 10.f;
+    const float scale = clampDetailDistance(multiplier);
+    if (scale == 0.f) return {nativePop, nativeFade};
+    return {nativePop / scale, nativeFade / scale};
+}
+// [Display] PropDistance. Street props (lamps, benches, hydrants, phone booths) are spawned
+// within sqrt(7800) m (~88 m) of the camera and removed beyond sqrt(8000) m; parked cars are
+// placed out to 200 m. The multiplier scales those distances; 0 means native.
+inline float clampPropDistance(float multiplier) noexcept {
+    if (!std::isfinite(multiplier) || multiplier <= 1.f) return 0.f;
+    return multiplier > 3.f ? 3.f : multiplier;
+}
+// Expendable pop-in/pop-out compare squared distances.
+struct PropRadii { float popinSquared, popoutSquared; };
+inline PropRadii propRadii(float multiplier) noexcept {
+    constexpr float nativePopin = 7800.f, nativePopout = 8000.f;
+    const float scale = clampPropDistance(multiplier);
+    if (scale == 0.f) return {nativePopin, nativePopout};
+    return {nativePopin * scale * scale, nativePopout * scale * scale};
+}
 // XINPUT_GAMEPAD_X is 0x4000 and XINPUT_GAMEPAD_Y is 0x8000. Other buttons stay put.
 inline std::uint16_t swapXYButtons(std::uint16_t buttons) noexcept {
     constexpr std::uint16_t buttonX = 0x4000, buttonY = 0x8000;

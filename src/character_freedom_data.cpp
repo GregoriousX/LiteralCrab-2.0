@@ -462,6 +462,52 @@ if type(existing) == "table" and type(common) == "table" then
 end
 )lua";
 
+    // Story-playset vehicle pads only act for avatars with a SummonMount gadget.
+    // Marvel avatars carry one; Toy Box avatar DNA omits it. Add the same native
+    // definition to registered biped visitors; the pad HUD keeps native locks.
+    constexpr std::string_view mountPatch = R"lua(
+local first, options, log, environment = ...
+local dna = type(first) == "table" and first or rawget(environment, "DNA")
+local gadgets = type(dna) == "table" and rawget(dna, "AgentGadgets")
+if type(gadgets) ~= "table" or type(rawget(gadgets, "Avatar")) ~= "table" or
+   type(rawget(gadgets, "Rider")) ~= "table" or type(rawget(gadgets, "Identification")) ~= "table" then return end
+if rawget(gadgets, "SummonMount") ~= nil then return end
+if not LiteralCrab.has("IsRegisteredAvatar") then return end
+local identity = rawget(gadgets, "Identification")
+local name = rawget(identity, "Name")
+if type(name) ~= "string" or not LiteralCrab.IsRegisteredAvatar(string.lower(name)) then return end
+rawset(gadgets, "SummonMount", {
+    Mounts = {
+        {Lock = "RC_IN_MRINC_CAR", CreationKey = "IN_MRINC_CAR"},
+        {Lock = "RC_INC_MrInc_SportsCar", CreationKey = "INC_MrInc_SportsCar"},
+    },
+    TypedMounts = {
+        IN_HelicopterHitchingPost = {
+            {Lock = "RC_TOY_SUPER_HERO_HELICOPTER", CreationKey = "INC_Helicopter_Bomb"},
+        },
+    },
+})
+log("APPLIED: " .. name .. " can use story-playset vehicle pads; native locks retained")
+)lua";
+
+    // Playable cars take engine (<car>_engine) and body sounds from banks only Toy Box
+    // zones load. Audio is resolved through zone file lists, so keep them in the core zone.
+    constexpr std::string_view carAudioPatch = R"lua(
+local first, options, log, environment = ...
+local root = type(first) == "table" and first or environment
+local map = type(rawget(root, "DataMap")) == "table" and rawget(root, "DataMap") or root
+local zones = type(map) == "table" and rawget(map, "Zone") or nil
+local core = type(zones) == "table" and rawget(zones, "_core_") or nil
+local files = type(core) == "table" and rawget(core, "Files") or nil
+if type(files) ~= "table" then return end
+local seen = {}
+for _, file in ipairs(files) do if type(file) == "string" then seen[string.lower(file)] = true end end
+for _, bank in ipairs({"Audio|rumpusvehicles.fev", "Audio|rumpuscarbody.fev"}) do
+    if not seen[string.lower(bank)] then files[#files + 1] = bank; seen[string.lower(bank)] = true end
+end
+log("APPLIED: core zone keeps visitor car engine and body sounds loaded")
+)lua";
+
     // Suppress only the UI playset filter, in the original method's own environment.
     // Clear a remembered playset filter on entry; retain subsequent user filter choices.
     // Native catalogue, avatar validity and lock checks remain in the stock methods.
@@ -553,6 +599,26 @@ void addCharacterFreedomPatches(mods::Index& index) {
     index.addBuiltinPatch({"coredatamap.lua", "toyboxdatamap.lua", "contains:_loadforallplaysets_",
         "contains:tb_donaldduck.avatar.btx"},
         "character_preloads", std::string(preloadPatch), "{}");
+    index.addBuiltinPatch({"coredatamap.lua", "contains:_loadforallplaysets_"}, "character_car_audio",
+        std::string(carAudioPatch), "{}");
+    // Toy Box visitor avatar DNA, by file name and, for unnamed chunks, by content.
+    index.addBuiltinPatch({
+        "al_aladdin.dnax", "al_aladdin_princeali.dnax", "al_jasmine.dnax", "bhs_baymax.dnax",
+        "bhs_baymax_markone.dnax", "bhs_hiro.dnax", "brv_merida.dnax", "fro_anna.dnax", "fro_elsa.dnax",
+        "inc_bob.dnax", "inc_bob_glorydays.dnax", "inc_bob_infinite.dnax", "inc_dash.dnax", "inc_helen.dnax",
+        "inc_syndrome.dnax", "inc_violet.dnax", "las_stitch.dnax", "lr_loneranger.dnax",
+        "lr_loneranger_infinite.dnax", "lr_tonto.dnax", "mal_maleficent.dnax", "mu_mike.dnax",
+        "mu_randall.dnax", "mu_sullivan.dnax", "mu_sullivan_infinite.dnax", "nbc_jackskellington.dnax",
+        "nbc_jackskellington_sandyclaws.dnax", "pir_barbossa.dnax", "pir_davyjones.dnax",
+        "pir_jacksparrow.dnax", "pir_jacksparrow_cursed.dnax", "pir_jacksparrow_infinite.dnax",
+        "pnf_perry.dnax", "pnf_perry_infinite.dnax", "pnf_phineas.dnax", "tan_rapunzel.dnax",
+        "tb_donaldduck.dnax", "tb_donaldduck_threemusketeer.dnax", "tb_mickeymouse.dnax",
+        "tb_mickeymouse_infinite.dnax", "tb_tinkerbell.dnax", "trn_clu.dnax", "trn_quorra.dnax",
+        "trn_sam.dnax", "ts_buzz.dnax", "ts_buzz_glow.dnax", "ts_buzz_infinite.dnax", "ts_jessie.dnax",
+        "ts_jessie_glow.dnax", "ts_woody.dnax", "ts_woody_glow.dnax", "ts_zurg.dnax", "wr_ralph.dnax",
+        "wr_vanellope.dnax",
+        "contains:AvatarInteractionHud"},
+        "character_mounts", std::string(mountPatch), "{}");
     index.addBuiltinPatch({"presentation/virtualreader.lua"}, "character_collection",
         std::string(collectionPatch), "{}");
 }

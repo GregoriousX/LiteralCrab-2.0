@@ -45,7 +45,7 @@ Format support does not guarantee that every old toy, script or world behaves id
 
 ## Your saves and source packages
 
-Imports appear as additional read-only catalogue entries. The importer does not copy them into your player-save folder or overwrite source packages. It writes converted data to `toyboxes/.cache/` and leaves ordinary game saving to the game.
+Imports appear only in the Toy Box Share catalogue (**My Toy Boxes** and **Disney's Toy Boxes**) as read-only entries. The game's ordinary load and save lists show only your own saves, exactly as without the mod. The importer does not copy them into your player-save folder or overwrite source packages. It writes converted data to `toyboxes/.cache/` and leaves ordinary game saving to the game.
 
 To remove an imported box, remove its source package while the game is closed and restart. Cloud upload, download and deletion actions are disabled for the imported catalogue. This feature does not restore Disney's cloud service or multiplayer.
 

@@ -63,6 +63,43 @@ void openLogAndConfig(HMODULE module) {
             if (settings.gamma != parsed) log("Video Gamma clamped to 0..1.");
         }
     }
+    wchar_t detailText[32]{};
+    GetPrivateProfileStringW(L"Display", L"DetailDistance", L"default", detailText, 32, iniPath);
+    if (detailText[0] && _wcsicmp(detailText, L"default")) {
+        wchar_t* detailEnd{};
+        const float parsed = wcstof(detailText, &detailEnd);
+        if (detailEnd == detailText || *detailEnd != L'\0' || !std::isfinite(parsed) || parsed < 1.f)
+            log("Invalid Display DetailDistance; small objects keep the native distance.");
+        else {
+            settings.detailDistance = clampDetailDistance(parsed);
+            if (parsed > 8.f) log("Display DetailDistance clamped to 8.");
+        }
+    }
+    settings.showWholeCity = GetPrivateProfileIntW(L"Display", L"ShowWholeCity", 0, iniPath) != 0;
+    wchar_t propText[32]{};
+    GetPrivateProfileStringW(L"Display", L"PropDistance", L"default", propText, 32, iniPath);
+    if (propText[0] && _wcsicmp(propText, L"default")) {
+        wchar_t* propEnd{};
+        const float parsed = wcstof(propText, &propEnd);
+        if (propEnd == propText || *propEnd != L'\0' || !std::isfinite(parsed) || parsed < 1.f)
+            log("Invalid Display PropDistance; street props keep the native distance.");
+        else {
+            settings.propDistance = clampPropDistance(parsed);
+            if (parsed > 3.f) log("Display PropDistance clamped to 3.");
+        }
+    }
+    wchar_t parkedText[32]{};
+    GetPrivateProfileStringW(L"Display", L"ParkedCarDistance", L"default", parkedText, 32, iniPath);
+    if (parkedText[0] && _wcsicmp(parkedText, L"default")) {
+        wchar_t* parkedEnd{};
+        const float parsed = wcstof(parkedText, &parkedEnd);
+        if (parkedEnd == parkedText || *parkedEnd != L'\0' || !std::isfinite(parsed) || parsed < 1.f)
+            log("Invalid Display ParkedCarDistance; parked cars keep the native distance.");
+        else {
+            settings.parkedCarDistance = clampPropDistance(parsed);
+            if (parsed > 3.f) log("Display ParkedCarDistance clamped to 3.");
+        }
+    }
     log("LiteralCrab DI2 ASI " LITERALCRAB_VERSION ".");
     log("Display mode: %ls; resolution unlock=%d; UI aspect=%d; FOV=%d.",
         modeName(settings.mode), settings.unlockResolutions, settings.fixUiAspect, settings.fixFov);
@@ -88,6 +125,11 @@ void openLogAndConfig(HMODULE module) {
     settings.swapXY = GetPrivateProfileIntW(L"Controller", L"SwapXY", 0, iniPath) != 0;
     settings.mods = GetPrivateProfileIntW(L"Mods", L"Enabled", 1, iniPath) != 0;
     settings.modTrace = GetPrivateProfileIntW(L"Mods", L"Trace", 0, iniPath) != 0;
+    wchar_t disabled[1024]{};
+    GetPrivateProfileStringW(L"Mods", L"DisableBuiltin", L"", disabled, 1024, iniPath);
+    // Labels are ASCII; anything else cannot name a built-in patch and is dropped.
+    for (const wchar_t* ch = disabled; *ch; ++ch)
+        if (*ch < 128) settings.disabledBuiltins += static_cast<char>(*ch);
     wchar_t scaleText[64]{};
     GetPrivateProfileStringW(L"ToyBox", L"LimitScale", L"1", scaleText, 64, iniPath);
     wchar_t* scaleEnd{};
@@ -158,6 +200,22 @@ void tryLog(const char* format, ...) noexcept {
     WriteFile(logFile,buffer,static_cast<DWORD>(strlen(buffer)),&written,nullptr);
     FlushFileBuffers(logFile);
     ReleaseSRWLockExclusive(&logLock);
+}
+std::vector<std::string> disabledBuiltinLabels() {
+    std::vector<std::string> labels;
+    std::string current;
+    for (const char ch : config().disabledBuiltins + ",") {
+        if (ch == ',' || ch == ' ' || ch == '\t') {
+            if (!current.empty()) labels.push_back(current);
+            current.clear();
+        } else current += ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch + 32) : ch;
+    }
+    return labels;
+}
+bool builtinDisabled(std::string_view label) {
+    for (const auto& disabled : disabledBuiltinLabels())
+        if (disabled.size() == label.size() && !_strnicmp(disabled.data(), label.data(), label.size())) return true;
+    return false;
 }
 void flushLog() {
     AcquireSRWLockExclusive(&logLock);

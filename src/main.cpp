@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "camera.hpp"
+#include "draw_distance.hpp"
 #include "common.hpp"
 #include "controller.hpp"
 #include "display.hpp"
@@ -58,6 +59,8 @@ namespace {
         crabe::di2::installGamma(host);
         crabe::di2::installStartup(host);
         crabe::di2::installCamera(host);
+        crabe::di2::installDetailDistance(host);
+        crabe::di2::installPropDistance(host);
         crabe::di2::installController(host);
         if (!crabe::di2::installDisplayHooks(host, crabe::di2::config())) {
             crabe::di2::removeDisplayHooks();

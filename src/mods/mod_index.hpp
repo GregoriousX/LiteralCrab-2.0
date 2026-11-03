@@ -61,6 +61,8 @@ public:
     // without a name is searched for content markers instead, in load order. Returns the count.
     std::size_t find(std::string_view identity, std::string_view chunk, const Target* (&out)[maxMatches]) const noexcept;
 
+    // Diagnostic: labels of built-in patches to skip (lower case), from [Mods] DisableBuiltin.
+    std::vector<std::string> disabledBuiltins;
     std::vector<Mod> mods;
     std::vector<Script> scripts;
     std::vector<Target> targets;   // Named targets, sorted by basename, then longest path first.

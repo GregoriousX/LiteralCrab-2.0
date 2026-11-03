@@ -99,6 +99,42 @@ Use the game's own video menu for **FXAA, motion blur, bloom and depth of field*
 
 LiteralCrab 2.0 does not provide `[PostProcessing]` overrides or a separate anti-aliasing mode. DI1 configuration keys for those features do not apply to this mod.
 
+## Whole city view
+
+```ini
+[Display]
+ShowWholeCity=0
+```
+
+The New York maps of the Avengers and Spider-Man playsets are split into visibility regions, and the PC release draws only the blocks visible from the camera's region, so buildings, trees and cars appear near the end of each street. `1` draws every region on a single screen, as the PS4 and Xbox One Avengers release does. It requires `[Mods] Enabled=1`, lowers FPS, and leaves split screen and other worlds unchanged. Distant haze is the map's own fog and stays.
+
+## Prop distance
+
+```ini
+[Display]
+PropDistance=default
+```
+
+Street lamps, benches, fire hydrants, phone booths, mailboxes and newspaper boxes are not part of the map: the game creates them only within about 88 m of the camera and removes them beyond about 89 m. `PropDistance` multiplies that distance: `2` creates props out to about 177 m, up to `3`. More props mean more objects and physics, so FPS drops.
+
+```ini
+[Display]
+ParkedCarDistance=default
+```
+
+Parked cars are placed from traffic markers out to 200 m. `ParkedCarDistance` multiplies that (`2` = 400 m, as on PS4 and Xbox One), up to `3`, and needs `[Mods] Enabled=1`. **Experimental:** in one A/B test, Crystal McQueen could not drive in Avengers and the next character swap crashed while parked cars and props were both doubled; with both native it worked. The two halves were split into separate options to find which one is responsible. Moving traffic is unchanged, because cars stop updating beyond 170 m on PC.
+
+## Detail distance
+
+```ini
+[Display]
+DetailDistance=default
+```
+
+The game hides small objects in the main view once they cover less than about a 5-pixel radius at 1280x720 (and fades them in up to 10 pixels), whatever the real screen resolution. This is one source of distant pop-in of small props and details, in New York and elsewhere. `DetailDistance` is a multiplier: `2` keeps those objects drawn twice as far, up to `8`. `default` (or `1`) changes nothing.
+
+Higher values draw more objects each frame, which costs CPU and GPU time; start with `2`. Shadow cascades, the far plane, fog, model level-of-detail swaps and character/actor shutdown distances are not changed, so whole buildings that are already visible look the same. See [Draw distance research](draw-distance.md) for what limits each kind of distance.
+
 ## Camera return delay
 
 ```ini

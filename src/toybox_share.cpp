@@ -7,7 +7,8 @@
 // world slot zero, not a double-buffer generation. Native sets 0..300 take precedence.
 // The verified CSaveGame::TotalSets branch grows in memory; the native GameLoad list
 // populates SaveInfo records, preserving their indices for loading and screenshots.
-// Built-in menu patches filter those records into local and server catalogues offline.
+// Built-in menu patches filter those records into local and server catalogues offline,
+// and keep them out of the ordinary save/load lists, which show only real player saves.
 // All imported files remain in the plugin cache; virtual writes are refused. No player
 // save or installed archive is rewritten.
 // Only the game executable's imports are redirected, so asset mods' kernel32 hooks still apply.
@@ -409,6 +410,21 @@ int __cdecl toyBoxCatalogue(lua_State* state) {
     try {
         std::size_t length{};
         const auto target=catalogueApi.toLString(state,1,&length);
+        if (target && std::string_view(target,length)=="imported") {
+            // Ordinary save lists ask whether a native set is an imported Toy Box. A real file
+            // in that slot is a player save and stays listed.
+            const auto text=catalogueApi.toLString(state,2,&length);
+            char* end{};
+            const auto slot=text ? std::strtoul(text,&end,10) : 0;
+            const auto snapshot=current();
+            const bool owned=text && end==text+length && slot>=firstVirtualSlot && snapshot &&
+                slot-firstVirtualSlot<snapshot->size() &&
+                !(saveFolderKnown.load(std::memory_order_acquire) && nativeSlotExists(slot,saveFolder));
+            const std::string_view source=owned ? "return true" : "return false";
+            if (catalogueApi.loadBuffer(state,source.data(),source.size(),"=LiteralCrab Toy Box slot")) return 0;
+            if (catalogueApi.pcall(state,0,1,0)) return 0;
+            return 1;
+        }
         const bool online=target && std::string_view(target,length)=="server";
         std::string source="return {";
         const auto snapshot=current();

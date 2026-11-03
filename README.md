@@ -74,6 +74,7 @@ Character freedom requires `[Mods] Enabled=1`. Toy Box Share and limit scaling w
 | Guide | What it covers |
 | --- | --- |
 | [Graphics settings](docs/graphics-settings.md) | Window modes, resolution, ultrawide, FPS, VSync, brightness and the game's video options. |
+| [Draw distance research](docs/draw-distance.md) | What limits visible distance and the `ShowWholeCity`, `PropDistance`, `ParkedCarDistance` and `DetailDistance` options. |
 | [Character freedom](docs/character-freedom.md) | Cross-playset characters, configuration and current limitations. |
 | [Toy Box Share](docs/toyboxes.md) | Local packages, DI1 imports and optional servers. |
 | [Toy Box limits](docs/toybox-limits.md) | Editor threshold scaling. |

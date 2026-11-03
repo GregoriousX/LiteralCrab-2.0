@@ -2,6 +2,7 @@
 // The mod runtime driven by the reference Lua 5.1.5 C API, standing in for the game's loader.
 #include "mods/lua_mods.hpp"
 #include "toybox_limits.hpp"
+#include "city_view.hpp"
 #include "toybox_menu.hpp"
 #include "character_freedom_data.hpp"
 #include "character_munitions.hpp"
@@ -67,6 +68,13 @@ static int __cdecl knownAvatar(lua_State* state) {
     const char* name = lua_tolstring(state, 1, nullptr);
     lua_pushboolean(state, name && (std::strcmp(name, "avg_blackwidow") == 0 ||
         std::strcmp(name, "tb_donaldduck") == 0));
+    return 1;
+}
+
+static int __cdecl knownVisitor(lua_State* state) {
+    const char* name = lua_tolstring(state, 1, nullptr);
+    lua_pushboolean(state, name && (std::strcmp(name, "tb_donaldduck") == 0 ||
+        std::strcmp(name, "pnf_perry") == 0 || std::strcmp(name, "avg_thor") == 0));
     return 1;
 }
 
@@ -378,6 +386,67 @@ int main() {
         CHECK(logText.find("ToyBoxLimits table missing") != std::string::npos);
         lua_close(bare);
     }
+    // [Display] ShowWholeCity: single-screen region culling off in both New York masters.
+    {
+        Index off;
+        crabe::di2::addCityView(off, false);
+        CHECK(off.empty() && off.mods.empty());
+        const auto runCity = [&](std::string_view source, const char* name) {
+            Index city;
+            crabe::di2::addCityView(city, true);
+            CHECK(!city.empty());
+            CHECK(configure(api, std::move(city), &capture, false));
+            lua_State* bare = luaL_newstate();
+            CHECK(run(bare, source, name, 0) == 0);
+            return bare;
+        };
+        lua_State* zones = runCity("ZoneList={Records={Zones={"
+            "AVG_NYCity={VisCullingParms={EnableOnPC=true,EnableOnPCP2=true,EnableOnPS4=false},Keep=1},"
+            "SPD_Master={DefaultAvatar='spd_spiderman'},"
+            "SPD_NewYork={MasterZone='SPD_Master'},"
+            "GOG_Knowhere={VisCullingParms={EnableOnPC=true}}}}}", "@gamedb/core/zonelist.lua");
+        CHECK(evaluate(zones, R"lua((function()
+            local z=ZoneList.Records.Zones
+            return z.AVG_NYCity.VisCullingParms.EnableOnPC==false
+                and z.AVG_NYCity.VisCullingParms.EnableOnPCP2==true
+                and z.AVG_NYCity.VisCullingParms.EnableOnPS4==false and z.AVG_NYCity.Keep==1
+                and z.SPD_Master.VisCullingParms.EnableOnPC==false
+                and z.SPD_Master.VisCullingParms.EnableOnPCP2==nil
+                and z.SPD_NewYork.VisCullingParms==nil
+                and z.GOG_Knowhere.VisCullingParms.EnableOnPC==true
+        end)())lua"));
+        CHECK(logText.find("whole city drawn on single screen in AVG_NYCity, SPD_Master") != std::string::npos);
+        lua_close(zones);
+        zones = runCity("ZoneList={Records={Zones={AVG_NYCity={VisCullingParms=7}}}}", "@gamedb/core/zonelist.lua");
+        CHECK(evaluate(zones, "ZoneList.Records.Zones.AVG_NYCity.VisCullingParms==7"));
+        CHECK(logText.find("AVG_NYCity VisCullingParms is not a table") != std::string::npos);
+        lua_close(zones);
+        zones = runCity("ZoneList={Records={Zones={AVG_NYCity={VisCullingParms={EnableOnPC=true}}}}}", "@unrelated.lua");
+        CHECK(evaluate(zones, "ZoneList.Records.Zones.AVG_NYCity.VisCullingParms.EnableOnPC==true"));
+        lua_close(zones);
+        std::ifstream fixture(fs::path(LITERALCRAB_TEST_ROOT) / "installed/zonelist-stock.lua", std::ios::binary);
+        if (fixture) {
+            const std::string chunk(std::istreambuf_iterator<char>(fixture), {});
+            lua_State* stock = luaL_newstate();
+            CHECK(luaL_loadbuffer(stock, chunk.data(), chunk.size(), "stock zonelist") == 0);
+            CHECK(lua_pcall(stock, 0, 0, 0) == 0);
+            CHECK(evaluate(stock, R"lua((function()
+                local z=ZoneList.Records.Zones
+                return z.AVG_NYCity.VisCullingParms.EnableOnPC==true
+                    and z.AVG_NYCity.VisCullingParms.EnableOnPS4==false
+                    and z.SPD_Master.VisCullingParms==nil and z.SPD_NewYork.MasterZone=='SPD_Master'
+            end)())lua"));
+            lua_close(stock);
+            lua_State* patched = runCity(chunk, "@gamedb/core/zonelist.lua");
+            CHECK(evaluate(patched, R"lua((function()
+                local z=ZoneList.Records.Zones
+                return z.AVG_NYCity.VisCullingParms.EnableOnPC==false
+                    and z.AVG_NYCity.VisCullingParms.EnableOnPCP2==true
+                    and z.SPD_Master.VisCullingParms.EnableOnPC==false
+            end)())lua"));
+            lua_close(patched);
+        }
+    }
     // Optional installed data stays in ignored build fixtures, never in the distribution.
     {
         std::ifstream fixture(fs::path(LITERALCRAB_TEST_ROOT) / "installed/toyboxstats_limits.lua", std::ios::binary);
@@ -564,6 +633,60 @@ int main() {
         };
         LuaApi freedom = api;
         freedom.adapters = {{"RegisterPlaysetAvatars", &recordAvatars}, {"IsRegisteredAvatar", &knownAvatar}};
+        {
+            LuaApi mountApi = api;
+            mountApi.adapters = {{"IsRegisteredAvatar", &knownVisitor}};
+            const auto mounts = [&](std::string_view source, const char* name) {
+                Index patches; crabe::di2::addCharacterFreedomPatches(patches);
+                CHECK(configure(mountApi, std::move(patches), &capture, false));
+                lua_State* state = luaL_newstate(); luaL_openlibs(state);
+                CHECK(run(state, source, name, 0) == 0);
+                return state;
+            };
+            const char* summon = "type(DNA.AgentGadgets.SummonMount)=='table' and "
+                "DNA.AgentGadgets.SummonMount.Mounts[1].CreationKey=='IN_MRINC_CAR' and "
+                "DNA.AgentGadgets.SummonMount.Mounts[2].Lock=='RC_INC_MrInc_SportsCar' and "
+                "DNA.AgentGadgets.SummonMount.TypedMounts.IN_HelicopterHitchingPost[1].CreationKey=='INC_Helicopter_Bomb'";
+            const char* visitor = "DNA={AgentGadgets={Avatar={},Rider={},AvatarInteractionHud={},"
+                "Identification={Name='TB_DonaldDuck'}}}";
+            lua_State* state = mounts(visitor, "@characters/tb_donaldduck.dnax");
+            CHECK(evaluate(state, summon)); lua_close(state);
+            state = mounts(visitor, ""); // unnamed chunk selected by content
+            CHECK(evaluate(state, summon)); lua_close(state);
+            state = mounts("DNA={AgentGadgets={Avatar={},Rider={},AvatarInteractionHud={},"
+                "Identification={Name='TB_DonaldDuck'},SummonMount={Mounts={{CreationKey='Custom'}}}}}", "");
+            CHECK(evaluate(state, "#DNA.AgentGadgets.SummonMount.Mounts==1 and DNA.AgentGadgets.SummonMount.Mounts[1].CreationKey=='Custom' "
+                "and DNA.AgentGadgets.SummonMount.TypedMounts==nil")); lua_close(state);
+            state = mounts("DNA={AgentGadgets={Avatar={},AvatarInteractionHud={},Identification={Name='TB_DonaldDuck'}}}", "");
+            CHECK(evaluate(state, "DNA.AgentGadgets.SummonMount==nil")); lua_close(state); // no Rider gadget
+            state = mounts("DNA={AgentGadgets={Avatar={},Rider={},AvatarInteractionHud={},Identification={Name='Blockhead'}}}", "");
+            CHECK(evaluate(state, "DNA.AgentGadgets.SummonMount==nil")); lua_close(state); // unregistered actor
+            state = mounts("DNA='broken' -- AvatarInteractionHud", "");
+            CHECK(evaluate(state, "DNA=='broken'")); lua_close(state);
+            int checked = 0;
+            for (const char* file : {"tb_donaldduck.dnax", "pnf_perry_infinite.dnax", "avg_thor.dnax"}) {
+                const auto fixture = fs::path(LITERALCRAB_TEST_ROOT)/"installed"/file;
+                if (!fs::exists(fixture)) continue;
+                std::ifstream input(fixture, std::ios::binary);
+                const std::string chunk(std::istreambuf_iterator<char>(input), {});
+                lua_State* stock = luaL_newstate(); luaL_openlibs(stock);
+                CHECK(luaL_loadbuffer(stock, chunk.data(), chunk.size(), "=original-dna") == 0);
+                CHECK(lua_pcall(stock, 0, 0, 0) == 0);
+                CHECK(execute(stock, "Original=DNA; OriginalSummon=DNA.AgentGadgets.SummonMount") == 0);
+                Index patches; crabe::di2::addCharacterFreedomPatches(patches);
+                CHECK(configure(mountApi, std::move(patches), &capture, false));
+                CHECK(run(stock, chunk, (std::string("@characters/") + file).c_str(), 0) == 0);
+                CHECK(evaluate(stock, summon));
+                if (!std::strcmp(file, "avg_thor.dnax")) // native Marvel definition is the template, untouched
+                    CHECK(evaluate(stock, "OriginalSummon~=nil and DNA.AgentGadgets.Avatar~=nil"));
+                else
+                    CHECK(evaluate(stock, "OriginalSummon==nil and DNA.AgentGadgets.Rider~=nil and "
+                        "DNA.AgentGadgets.Avatar.iconName==Original.AgentGadgets.Avatar.iconName"));
+                lua_close(stock); ++checked;
+            }
+            std::printf("%s: visitor vehicle-pad SummonMount (%d installed DNA fixtures)\n",
+                checked ? "PASS" : "PASS (synthetic only)", checked);
+        }
         {
             LuaApi munitionApi=freedom;
             munitionApi.adapters.push_back({"CharacterMunitions",&stockMunitions});
@@ -840,6 +963,7 @@ int main() {
             "DataMap.Playset._loadforallplaysets_.Includes[2]=='avatartools|Include' and "
             "DataMap.Playset._loadforallplaysets_.Includes[3]=='literalcrab_avatar_fx|Include'"));
         CHECK(evaluate(maps, "#DataMap.Include.literalcrab_avatar_fx.Files==4"));
+        CHECK(evaluate(maps, "DataMap.Playset._loadforallplaysets_.Files==nil and DataMap.Zone==nil"));
         CHECK(evaluate(maps, "DataMap.Include.literalcrab_avatar_fx.Files[1]=='Cho|AVG_Punch' and "
             "DataMap.Include.literalcrab_avatar_fx.Files[2]=='cho|avg_upper' and "
             "DataMap.Include.literalcrab_avatar_fx.Files[3]=='Cho|shared_hit' and "
@@ -858,6 +982,28 @@ int main() {
             "DataMap.Playset._loadforallplaysets_.Includes[1]=='avatartools|Include' and "
             "DataMap.Include.literalcrab_avatar_fx==nil and DataMap.Playset.literalcrab_avatar_fx==nil"));
         lua_close(noActor);
+        lua_State* audio = runPatched(freedom,
+            "DataMap={Zone={_core_={Files={'GameDB|gamedb/core/stats.lua|1|stats','Audio|RumpusVehicles.fev'}}},"
+            "Playset={_loadforallplaysets_={Files={'Particles|universal'}}}}",
+            "@coredatamap.lua");
+        CHECK(evaluate(audio, "#DataMap.Zone._core_.Files==3 and "
+            "DataMap.Zone._core_.Files[1]=='GameDB|gamedb/core/stats.lua|1|stats' and "
+            "DataMap.Zone._core_.Files[2]=='Audio|RumpusVehicles.fev' and "
+            "DataMap.Zone._core_.Files[3]=='Audio|rumpuscarbody.fev' and "
+            "#DataMap.Playset._loadforallplaysets_.Files==1"));
+        lua_close(audio);
+        {
+            Index patches; patches.disabledBuiltins = {"character_car_audio"};
+            crabe::di2::addCharacterFreedomPatches(patches);
+            CHECK(configure(freedom, std::move(patches), &capture, false));
+            lua_State* skipped = luaL_newstate();
+            CHECK(run(skipped, "DataMap={Zone={_core_={Files={'Original'}}},Playset={_loadforallplaysets_={}}}",
+                "@coredatamap.lua", 0) == 0);
+            luaL_openlibs(skipped);
+            CHECK(evaluate(skipped, "#DataMap.Zone._core_.Files==1 and "
+                "DataMap.Playset._loadforallplaysets_.Includes[1]=='avatartools|Include'"));
+            lua_close(skipped);
+        }
         lua_State* orphan = runPatched(freedom,
             "DataMap={Include={},Actor={avg_blackwidow={Files={'Cho|only'}}}}",
             "@GameDB/Core/toyboxdatamap.lua");
@@ -1089,7 +1235,11 @@ int main() {
                         if entry=='avatar.auto|Include' then spawn=spawn+1 end
                         if entry=='literalcrab_toybox_avatar_fx|Include' then toybox=toybox+1 end
                     end
-                    return fx==1 and spawn==1 and toybox==1 and common.Files[1]=='Particles|universal'
+                    local banks=0
+                    for _,file in ipairs(DataMap.Zone._core_.Files) do
+                        if file=='Audio|rumpusvehicles.fev' or file=='Audio|rumpuscarbody.fev' then banks=banks+1 end
+                    end
+                    return fx==1 and spawn==1 and toybox==1 and banks==2 and common.Files[1]=='Particles|universal'
                 end)())lua"));
             } else {
                 CHECK(evaluate(inspected,R"lua((function()
