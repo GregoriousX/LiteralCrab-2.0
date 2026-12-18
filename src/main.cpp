@@ -58,6 +58,7 @@ namespace {
         }
         crabe::di2::installGamma(host);
         crabe::di2::installStartup(host);
+        crabe::di2::installHostTimeout(host);
         crabe::di2::installCamera(host);
         crabe::di2::installDetailDistance(host);
         crabe::di2::installPropDistance(host);

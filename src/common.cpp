@@ -110,6 +110,7 @@ void openLogAndConfig(HMODULE module) {
     if (settings.gammaOverride)
         log("Video Gamma %.3f requested (0.5 is the normal picture, higher is brighter).", settings.gamma);
     settings.skipIntro = GetPrivateProfileIntW(L"Startup", L"SkipIntro", 0, iniPath) != 0;
+    settings.shortHostTimeout = GetPrivateProfileIntW(L"Startup", L"ShortHostTimeout", 1, iniPath) != 0;
     wchar_t delayText[32]{};
     GetPrivateProfileStringW(L"Camera", L"ReturnDelay", L"default", delayText, 32, iniPath);
     if (delayText[0] && _wcsicmp(delayText, L"default")) {

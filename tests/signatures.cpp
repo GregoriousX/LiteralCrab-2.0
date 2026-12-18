@@ -176,6 +176,13 @@ int main() {
     expectFloat(0x119F684, 1.0f, "brightness clamp is 1");
     expectFloat(0x11C08D0, 1.2f, "brightness curve scale is 1.2");
     expectFloat(0x11C17D4, 0.4f, "brightness curve floor is 0.4");
+    expectPattern(file, sections, GameProfile::hostWaitRva, GameProfile::hostWaitPattern, "host wait and timeout fallback");
+    expectCall(file, sections, GameProfile::hostWaitRva, 0xC6D2E0, "host game before setting deadline");
+    expectCall(file, sections, GameProfile::hostTimeoutRva - 6, 0xD1C0, "host deadline reads millisecond clock");
+    expectCall(file, sections, GameProfile::hostTimeoutRva + 12, 0xD1C0, "host wait checks the same clock");
+    const auto timeout = fileOffset(sections, GameProfile::hostTimeoutRva);
+    check(file[timeout - 1] == 0x05 && read32(file, timeout) == 20000, "host timeout is the ADD immediate");
+    check(GameProfile::shortHostTimeoutMs == 1000, "short host timeout is one second");
     expectPattern(file, sections, GameProfile::logoRva, GameProfile::logoPrologue, "logo function prologue");
     expectPattern(file, sections, GameProfile::logoLoopRva, GameProfile::logoLoopPattern, "logo movie loop");
     expectCall(file, sections, GameProfile::logoCaller, GameProfile::logoRva, "startup calls the logo list");

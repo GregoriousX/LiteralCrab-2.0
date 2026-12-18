@@ -5,8 +5,39 @@
 #include "startup.hpp"
 #include "common.hpp"
 #include "engine_profile.hpp"
+#include <cstring>
 
 namespace crabe::di2 {
+void installHostTimeout(HMODULE module) {
+    if (!config().shortHostTimeout) {
+        log("World loading: ShortHostTimeout disabled.");
+        return;
+    }
+    const auto base = reinterpret_cast<std::uintptr_t>(module);
+    if (!codeMatches(base + GameProfile::hostWaitRva, GameProfile::hostWaitPattern)) {
+        log("World loading: host timeout unchanged because the session code differs.");
+        return;
+    }
+    // Change only the immediate in ADD EAX, 20000. The game still initiates the
+    // session, accepts early completion and runs its own timeout handling.
+    auto* site = reinterpret_cast<void*>(base + GameProfile::hostTimeoutRva);
+    constexpr auto ms = GameProfile::shortHostTimeoutMs;
+    DWORD previous{};
+    if (!VirtualProtect(site, sizeof(ms), PAGE_EXECUTE_READWRITE, &previous)) {
+        log("World loading: cannot change host timeout (Win32 %lu).", GetLastError());
+        return;
+    }
+    std::memcpy(site, &ms, sizeof(ms));
+    DWORD ignored{};
+    const BOOL restored = VirtualProtect(site, sizeof(ms), previous, &ignored);
+    const BOOL flushed = FlushInstructionCache(GetCurrentProcess(), site, sizeof(ms));
+    if (!restored || !flushed) {
+        log("World loading: host timeout written, protection restored=%d, cache flushed=%d.", restored, flushed);
+        return;
+    }
+    log("World loading: host session timeout reduced from 20000 to %u ms.", ms);
+}
+
 void installStartup(HMODULE module) {
     if (!config().skipIntro) {
         log("Startup: logo movies play as usual.");

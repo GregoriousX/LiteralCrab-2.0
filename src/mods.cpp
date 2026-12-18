@@ -6,6 +6,7 @@
 #include "engine_profile.hpp"
 #include "asset_loader.hpp"
 #include "toybox_limits.hpp"
+#include "toybox_audio.hpp"
 #include "city_view.hpp"
 #include "toybox_share.hpp"
 #include "character_freedom.hpp"
@@ -77,6 +78,7 @@ bool installMods(HMODULE host) {
             log("Mods: diagnostic DisableBuiltin skips built-in patch '%s'.", label.c_str());
         if (config().mods && config().charactersInAnyPlayset) installCharacterFreedom(host);
         addToyBoxLimits(index, config().toyBoxLimitScale);
+        if (config().mods) addToyBoxCarAudio(index);
         addCityView(index, config().showWholeCity);
         addParkedCarDistance(index, config().parkedCarDistance);
         if (toyBoxShareActive()) {

@@ -2,6 +2,7 @@
 // The mod runtime driven by the reference Lua 5.1.5 C API, standing in for the game's loader.
 #include "mods/lua_mods.hpp"
 #include "toybox_limits.hpp"
+#include "toybox_audio.hpp"
 #include "city_view.hpp"
 #include "toybox_menu.hpp"
 #include "character_freedom_data.hpp"
@@ -960,8 +961,7 @@ int main() {
             "shared={Files={'Cho|shared_hit'}}}}";
         lua_State* maps = runPatched(freedom, datamap, "@GameDB/Core/coredatamap.lua");
         CHECK(evaluate(maps, "DataMap.Playset._loadforallplaysets_.Includes[1]=='kept|Include' and "
-            "DataMap.Playset._loadforallplaysets_.Includes[2]=='avatartools|Include' and "
-            "DataMap.Playset._loadforallplaysets_.Includes[3]=='literalcrab_avatar_fx|Include'"));
+            "#DataMap.Playset._loadforallplaysets_.Includes==1"));
         CHECK(evaluate(maps, "#DataMap.Include.literalcrab_avatar_fx.Files==4"));
         CHECK(evaluate(maps, "DataMap.Playset._loadforallplaysets_.Files==nil and DataMap.Zone==nil"));
         CHECK(evaluate(maps, "DataMap.Include.literalcrab_avatar_fx.Files[1]=='Cho|AVG_Punch' and "
@@ -972,37 +972,51 @@ int main() {
         LuaApi toolsOnly = api;
         toolsOnly.adapters = {{"RegisterPlaysetAvatars", &recordAvatars}};
         lua_State* noFx = runPatched(toolsOnly, datamap, "@GameDB/Core/toyboxdatamap.lua");
-        CHECK(evaluate(noFx, "DataMap.Playset._loadforallplaysets_.Includes[2]=='avatartools|Include' and "
+        CHECK(evaluate(noFx, "#DataMap.Playset._loadforallplaysets_.Includes==1 and "
             "DataMap.Include.literalcrab_avatar_fx==nil"));
         lua_close(noFx);
         lua_State* noActor = runPatched(freedom,
             "DataMap={Playset={_loadforallplaysets_={Includes={}}},Include={avatartools={Files={'Cho|tool'}}}}",
             "@coredatamap.lua");
-        CHECK(evaluate(noActor, "#DataMap.Playset._loadforallplaysets_.Includes==4 and "
-            "DataMap.Playset._loadforallplaysets_.Includes[1]=='avatartools|Include' and "
+        CHECK(evaluate(noActor, "#DataMap.Playset._loadforallplaysets_.Includes==0 and "
             "DataMap.Include.literalcrab_avatar_fx==nil and DataMap.Playset.literalcrab_avatar_fx==nil"));
         lua_close(noActor);
-        lua_State* audio = runPatched(freedom,
-            "DataMap={Zone={_core_={Files={'GameDB|gamedb/core/stats.lua|1|stats','Audio|RumpusVehicles.fev'}}},"
-            "Playset={_loadforallplaysets_={Files={'Particles|universal'}}}}",
-            "@coredatamap.lua");
-        CHECK(evaluate(audio, "#DataMap.Zone._core_.Files==3 and "
-            "DataMap.Zone._core_.Files[1]=='GameDB|gamedb/core/stats.lua|1|stats' and "
-            "DataMap.Zone._core_.Files[2]=='Audio|RumpusVehicles.fev' and "
-            "DataMap.Zone._core_.Files[3]=='Audio|rumpuscarbody.fev' and "
-            "#DataMap.Playset._loadforallplaysets_.Files==1"));
-        lua_close(audio);
         {
-            Index patches; patches.disabledBuiltins = {"character_car_audio"};
+            Index patches; patches.disabledBuiltins = {"character_preloads"};
             crabe::di2::addCharacterFreedomPatches(patches);
             CHECK(configure(freedom, std::move(patches), &capture, false));
             lua_State* skipped = luaL_newstate();
-            CHECK(run(skipped, "DataMap={Zone={_core_={Files={'Original'}}},Playset={_loadforallplaysets_={}}}",
-                "@coredatamap.lua", 0) == 0);
+            CHECK(run(skipped, "DataMap={Zone={_core_={Files={'Original'}}},Playset={avengers={}}}",
+                "@avengersdatamap.lua", 0) == 0);
             luaL_openlibs(skipped);
             CHECK(evaluate(skipped, "#DataMap.Zone._core_.Files==1 and "
-                "DataMap.Playset._loadforallplaysets_.Includes[1]=='avatartools|Include'"));
+                "DataMap.Playset.avengers.Includes==nil"));
             lua_close(skipped);
+        }
+        for (const auto* name : {"avengers", "guardians", "spiderman"}) {
+            const auto file = std::string(name) + "datamap.lua";
+            const auto source = std::string("DataMap={Playset={toybox={},") + name +
+                "={Includes={'kept|Include','avatar.auto|Include'},Files={'Cho|celeb_" + name + "'}}}}";
+            auto* story = runPatched(freedom, source, "");
+            luaL_openlibs(story);
+            const auto target = "@" + file;
+            CHECK(run(story, "return DataMap", target.c_str(), 0) == 0);
+            const auto checkLinks = std::string("table.concat(DataMap.Playset.") + name +
+                ".Includes,',')=='kept|Include,avatar.auto|Include,avatartools|Include,"
+                "literalcrab_avatar_fx|Include,literalcrab_toybox_avatar_fx|Include' and DataMap.Playset.toybox.Includes==nil";
+            CHECK(evaluate(story, checkLinks.c_str()));
+            lua_close(story);
+            std::ifstream input(fs::path(LITERALCRAB_TEST_ROOT)/"installed"/file, std::ios::binary);
+            if (input) {
+                const std::string chunk(std::istreambuf_iterator<char>(input), {});
+                auto* stock = runPatched(freedom, chunk, "");
+                luaL_openlibs(stock);
+                const auto checkStock = std::string("table.concat(DataMap.Playset.") + name +
+                    ".Includes,',')=='avatartools|Include,literalcrab_avatar_fx|Include,"
+                    "avatar.auto|Include,literalcrab_toybox_avatar_fx|Include'";
+                CHECK(evaluate(stock, checkStock.c_str()));
+                lua_close(stock);
+            }
         }
         lua_State* orphan = runPatched(freedom,
             "DataMap={Include={},Actor={avg_blackwidow={Files={'Cho|only'}}}}",
@@ -1196,8 +1210,23 @@ int main() {
         }
         CHECK(logText.find("registered 3 Avengers avatar variants") != std::string::npos);
         CHECK(logText.find("play sets enable Toy Box and motion FX") != std::string::npos);
-        CHECK(logText.find("common playset preload includes avatar tool actors") != std::string::npos);
+        CHECK(logText.find("visitor preloads linked to avengers") != std::string::npos);
         CHECK(logText.find("My Collection uses the All Characters list inside a playset") != std::string::npos);
+        {
+            Index audio;
+            crabe::di2::addToyBoxCarAudio(audio);
+            CHECK(configure(api, std::move(audio), &capture, false));
+            lua_State* car = luaL_newstate();
+            CHECK(run(car, "DataMap={Include={inc_tbgamemode_toybox={Files={'Original','Audio|RumpusVehicles.fev'}}}}",
+                "", 0) == 0);
+            CHECK(run(car, "return DataMap", "@toyboxdatamap.lua", 0) == 0);
+            luaL_openlibs(car);
+            CHECK(evaluate(car, "table.concat(DataMap.Include.inc_tbgamemode_toybox.Files,',')=="
+                "'Original,Audio|RumpusVehicles.fev,Audio|rumpusvehicles.fev:spd_hovercar'"));
+            CHECK(run(car, "DataMap.Include.inc_tbgamemode_toybox.Files={'Other'}", "@toyboxdatamap.lua", 0) == 0);
+            CHECK(evaluate(car, "#DataMap.Include.inc_tbgamemode_toybox.Files==1"));
+            lua_close(car);
+        }
         // Installed map fixtures: validate the cross-map edge that synthetic merged maps hid.
         for (const auto* name : {"coredatamap", "toyboxdatamap"}) {
             const auto path = fs::path(LITERALCRAB_TEST_ROOT) / "installed" / (std::string(name)+"-stock.lua");
@@ -1207,10 +1236,22 @@ int main() {
             LuaApi mapApi=api;
             mapApi.adapters={{"IsRegisteredAvatar", &knownAvatar}, {"RegisterPlaysetAvatars", &recordAvatars}};
             Index mapPatches; crabe::di2::addCharacterFreedomPatches(mapPatches);
+            crabe::di2::addToyBoxCarAudio(mapPatches);
             CHECK(configure(mapApi,std::move(mapPatches),&capture,false));
             lua_State* inspected=luaL_newstate(); luaL_openlibs(inspected);
             CHECK(chunkIdentity(chunk.data(),chunk.size(),"").empty());
             CHECK(run(inspected, chunk, "", 1)==0);
+            if (!std::strcmp(name,"toyboxdatamap")) {
+                CHECK(evaluate(inspected,R"lua((function()
+                    local files = DataMap.Include.inc_tbgamemode_toybox.Files
+                    local count = 0
+                    for _,file in ipairs(files) do
+                        if file == 'Audio|rumpusvehicles.fev:spd_hovercar' then count = count + 1 end
+                    end
+                    return count == 1 and files[1] == 'Audio|rumpusvehicles.fev'
+                        and files[2] == 'Audio|rumpuscarbody.fev'
+                end)())lua"));
+            }
             if(lua_istable(inspected,-1)) lua_setglobal(inspected,"InspectedResult");
             CHECK(execute(inspected,R"lua(
                 local root=DataMap or Data or InspectedResult
@@ -1229,17 +1270,8 @@ int main() {
             if (!std::strcmp(name,"coredatamap")) {
                 CHECK(evaluate(inspected,R"lua((function()
                     local common=DataMap.Playset._loadforallplaysets_
-                    local fx,spawn,toybox=0,0,0
-                    for _,entry in ipairs(common.Includes) do
-                        if entry=='literalcrab_avatar_fx|Include' then fx=fx+1 end
-                        if entry=='avatar.auto|Include' then spawn=spawn+1 end
-                        if entry=='literalcrab_toybox_avatar_fx|Include' then toybox=toybox+1 end
-                    end
-                    local banks=0
-                    for _,file in ipairs(DataMap.Zone._core_.Files) do
-                        if file=='Audio|rumpusvehicles.fev' or file=='Audio|rumpuscarbody.fev' then banks=banks+1 end
-                    end
-                    return fx==1 and spawn==1 and toybox==1 and banks==2 and common.Files[1]=='Particles|universal'
+                    return #common.Includes==1 and common.Includes[1]=='_proxyavatar|Actor'
+                        and common.Files[1]=='Particles|universal'
                 end)())lua"));
             } else {
                 CHECK(evaluate(inspected,R"lua((function()
@@ -1250,6 +1282,7 @@ int main() {
                         if file=='Cho|tb_donald_redhead' then donald=true end
                     end
                     return spawn and donald and DataMap.Include.literalcrab_avatar_fx==nil
+                        and DataMap.Playset.toybox.Includes==nil
                         and DataMap.Actor.tb_donaldduck.Includes[1]=='tb_donaldduck_inc|Include'
                         and DataMap.Include['avatar.auto'].Files[1]=='AnimTreeProject|characters/biped/biped'
                 end)())lua"));

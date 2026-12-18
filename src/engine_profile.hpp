@@ -116,6 +116,15 @@ struct GameProfile {
         "83 C4 04 85 C0 74 08 8D 48 50 E9 ?? ?? ?? ?? C3";
     static constexpr const char* gammaTableStore = "88 86";
 
+    // HostGame success, deadline calculation, expiry check and native fallback.
+    static constexpr std::uint32_t hostWaitRva = 0x6BF3B6;
+    static constexpr std::uint32_t hostTimeoutRva = hostWaitRva + 16;
+    static constexpr std::uint32_t shortHostTimeoutMs = 1000;
+    static constexpr const char* hostWaitPattern =
+        "E8 25 DF 5A 00 83 F8 01 75 2B E8 FB DD 94 FF 05 20 4E 00 00 "
+        "89 86 38 03 00 00 EB 26 E8 E9 DD 94 FF 3B 86 38 03 00 00 76 19 "
+        "E8 8C C7 5A 00 C7 40 40 02 00 00 00 C7 86 10 03 00 00 0A 00 00 00 89 5E 08";
+
     // Startup logos: AvLogo, StudioLogos, DIS. One caller. An empty queue returns
     // without playing, which is the path used when a movie is not installed.
     static constexpr std::uint32_t logoRva = 0xC8DDB0;

@@ -379,30 +379,6 @@ if type(core)=='table' and LiteralCrab.has('CharacterCustomization') then
         log('APPLIED: Core Avatar customization retained across playset changes')
     end
 end
-local function addInclude(record, name)
-    local includes = rawget(record, "Includes")
-    if type(includes) ~= "table" then
-        includes = {}
-        rawset(record, "Includes", includes)
-    end
-    for index = 1, #includes do
-        if includes[index] == name then return end
-    end
-    includes[#includes + 1] = name
-end
-local playsets = rawget(map, "Playset")
-local common = type(playsets) == "table" and rawget(playsets, "_loadforallplaysets_") or nil
-if type(common) == "table" then
-    addInclude(common, "avatartools|Include")
-    -- Core owns the shared preload record; ToyBox owns these dependency groups.
-    -- All maps are registered before LoadPlayset resolves cross-map includes.
-    -- Defining an FX group in ToyBox without this edge never actually loads it.
-    addInclude(common, "literalcrab_avatar_fx|Include")
-    addInclude(common, "avatar.auto|Include")
-    addInclude(common, "literalcrab_toybox_avatar_fx|Include")
-    log("APPLIED: common playset preload includes avatar tool actors")
-    log("APPLIED: common playset preload links visitor spawn assets and avatar choreographies")
-end
 local groups = rawget(map, "Include")
 local actors = rawget(map, "Actor")
 if type(groups) ~= "table" or type(actors) ~= "table" then return end
@@ -430,12 +406,13 @@ local function collect(group, name)
         end
     end
     local dependencies = rawget(record, "Includes")
-    if type(dependencies) ~= "table" then return end
-    for index = 1, #dependencies do
-        local dependency = dependencies[index]
-        if type(dependency) == "string" then
-            local child, kind = string.match(dependency, "^([^|]+)|([^|]+)")
-            if child and (kind == "Include" or kind == "Actor") then collect(kind, child) end
+    if type(dependencies) == "table" then
+        for index = 1, #dependencies do
+            local dependency = dependencies[index]
+            if type(dependency) == "string" then
+                local child, kind = string.match(dependency, "^([^|]+)|([^|]+)")
+                if child and (kind == "Include" or kind == "Actor") then collect(kind, child) end
+            end
         end
     end
 end
@@ -445,20 +422,40 @@ end
 collect("Include", "avatartools")
 collect("Include", "avatar.auto")
 local isToyBox = type(rawget(actors, "tb_donaldduck")) == "table"
--- Native registration merges map groups by name. Keep Core and Toy Box definitions
--- distinct so the newly matched Toy Box chunk cannot replace Core's spawn effects.
+-- Core and Toy Box define distinct groups. Only story playsets request their files.
 local groupName = isToyBox and "literalcrab_toybox_avatar_fx" or "literalcrab_avatar_fx"
-local existing = rawget(groups, groupName)
 if #files > 0 then
-    existing = {Files = files}
-    rawset(groups, groupName, existing)
-    log("APPLIED: " .. #files .. " registered avatar choreographies listed for playsets")
-    if isToyBox then
-        log("APPLIED: Toy Box map visitor choreography definitions registered")
-    end
+    rawset(groups, groupName, {Files = files})
+    log("APPLIED: defined " .. groupName .. " with " .. #files .. " choreographies for story playsets")
 end
-if type(existing) == "table" and type(common) == "table" then
-    addInclude(common, groupName .. "|Include")
+)lua";
+
+    constexpr std::string_view storyPreloadPatch = R"lua(
+local first, _, log, env = ...
+local map = type(first) == "table" and (first.DataMap or first) or env.DataMap
+local playsets = type(map) == "table" and rawget(map, "Playset")
+if type(playsets) ~= "table" then return end
+local function addInclude(record, name)
+    local includes = rawget(record, "Includes")
+    if type(includes) ~= "table" then
+        includes = {}
+        rawset(record, "Includes", includes)
+    end
+    for index = 1, #includes do
+        if includes[index] == name then return end
+    end
+    includes[#includes + 1] = name
+end
+-- The shared _loadforallplaysets_ record also runs in Toy Box.
+for _, name in ipairs({"avengers", "guardians", "spiderman"}) do
+    local record = rawget(playsets, name)
+    if type(record) == "table" then
+        addInclude(record, "avatartools|Include")
+        addInclude(record, "literalcrab_avatar_fx|Include")
+        addInclude(record, "avatar.auto|Include")
+        addInclude(record, "literalcrab_toybox_avatar_fx|Include")
+        log("APPLIED: visitor preloads linked to " .. name)
+    end
 end
 )lua";
 
@@ -488,24 +485,6 @@ rawset(gadgets, "SummonMount", {
     },
 })
 log("APPLIED: " .. name .. " can use story-playset vehicle pads; native locks retained")
-)lua";
-
-    // Playable cars take engine (<car>_engine) and body sounds from banks only Toy Box
-    // zones load. Audio is resolved through zone file lists, so keep them in the core zone.
-    constexpr std::string_view carAudioPatch = R"lua(
-local first, options, log, environment = ...
-local root = type(first) == "table" and first or environment
-local map = type(rawget(root, "DataMap")) == "table" and rawget(root, "DataMap") or root
-local zones = type(map) == "table" and rawget(map, "Zone") or nil
-local core = type(zones) == "table" and rawget(zones, "_core_") or nil
-local files = type(core) == "table" and rawget(core, "Files") or nil
-if type(files) ~= "table" then return end
-local seen = {}
-for _, file in ipairs(files) do if type(file) == "string" then seen[string.lower(file)] = true end end
-for _, bank in ipairs({"Audio|rumpusvehicles.fev", "Audio|rumpuscarbody.fev"}) do
-    if not seen[string.lower(bank)] then files[#files + 1] = bank; seen[string.lower(bank)] = true end
-end
-log("APPLIED: core zone keeps visitor car engine and body sounds loaded")
 )lua";
 
     // Suppress only the UI playset filter, in the original method's own environment.
@@ -599,8 +578,9 @@ void addCharacterFreedomPatches(mods::Index& index) {
     index.addBuiltinPatch({"coredatamap.lua", "toyboxdatamap.lua", "contains:_loadforallplaysets_",
         "contains:tb_donaldduck.avatar.btx"},
         "character_preloads", std::string(preloadPatch), "{}");
-    index.addBuiltinPatch({"coredatamap.lua", "contains:_loadforallplaysets_"}, "character_car_audio",
-        std::string(carAudioPatch), "{}");
+    index.addBuiltinPatch({"avengersdatamap.lua", "guardiansdatamap.lua", "spidermandatamap.lua",
+        "contains:Cho|celeb_avengers", "contains:Cho|celeb_guardians", "contains:Cho|celeb_spiderman"},
+        "character_preloads", std::string(storyPreloadPatch), "{}");
     // Toy Box visitor avatar DNA, by file name and, for unnamed chunks, by content.
     index.addBuiltinPatch({
         "al_aladdin.dnax", "al_aladdin_princeali.dnax", "al_jasmine.dnax", "bhs_baymax.dnax",

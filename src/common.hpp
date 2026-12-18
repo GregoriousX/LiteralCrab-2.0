@@ -26,6 +26,7 @@ struct Config {
     bool gammaOverride = false;
     float gamma = 0.5f;
     bool skipIntro = false;
+    bool shortHostTimeout = true;
     // Negative leaves each camera's own return delay.
     float cameraReturnDelay = -1.f;
     // 0 leaves the main view's small-object culling native.
