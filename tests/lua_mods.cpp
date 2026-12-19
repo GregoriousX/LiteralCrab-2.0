@@ -1222,10 +1222,44 @@ int main() {
             CHECK(run(car, "return DataMap", "@toyboxdatamap.lua", 0) == 0);
             luaL_openlibs(car);
             CHECK(evaluate(car, "table.concat(DataMap.Include.inc_tbgamemode_toybox.Files,',')=="
-                "'Original,Audio|RumpusVehicles.fev,Audio|rumpusvehicles.fev:spd_hovercar'"));
+                "'Original,Audio|RumpusVehicles.fev,Audio|rumpusvehicles.fev:spd_hovercar,Audio|tomahawk.fev,"
+                "Audio|steps.fev,Audio|biped.fev,Audio|melee.fev,Audio|clothfoley.fev,Audio|piratefoley.fev,Audio|piratesword.fev'"));
             CHECK(run(car, "DataMap.Include.inc_tbgamemode_toybox.Files={'Other'}", "@toyboxdatamap.lua", 0) == 0);
             CHECK(evaluate(car, "#DataMap.Include.inc_tbgamemode_toybox.Files==1"));
             lua_close(car);
+        }
+        {
+            Index audio;
+            crabe::di2::addVisitorAudio(audio);
+            CHECK(configure(api, std::move(audio), &capture, false));
+            for (const auto* id : {"avengers", "guardians", "spiderman"}) {
+                const std::string file = std::string(id) + "datamap.lua";
+                const std::string group = std::string(id) + "zoneincludes";
+                auto* s = luaL_newstate();
+                const auto source = "DataMap={Include={" + group +
+                    "={Files={'Original','Audio|Tomahawk.fev','Audio|RumpusVehicles.fev','Audio|Steps.fev'}}}}";
+                CHECK(run(s, source, "", 0) == 0);
+                CHECK(run(s, "return DataMap", ("@" + file).c_str(), 0) == 0);
+                luaL_openlibs(s);
+                CHECK(evaluate(s, ("table.concat(DataMap.Include." + group + ".Files,',')=="
+                    "'Original,Audio|Tomahawk.fev,Audio|RumpusVehicles.fev,Audio|Steps.fev,Audio|rumpusvehicles.fev:spd_hovercar,"
+                    "Audio|biped.fev,Audio|melee.fev,Audio|clothfoley.fev,Audio|piratefoley.fev,Audio|piratesword.fev'").c_str()));
+                lua_close(s);
+                std::ifstream input(fs::path(LITERALCRAB_TEST_ROOT)/"installed"/file, std::ios::binary);
+                if (!input) continue;
+                const std::string chunk(std::istreambuf_iterator<char>(input), {});
+                s = luaL_newstate();
+                luaL_openlibs(s);
+                CHECK(run(s, chunk, "", 0) == 0);
+                const auto banks = "(function() local n={} for _,f in ipairs(DataMap.Include." + group +
+                    ".Files) do n[f]=(n[f] or 0)+1 end return n['Audio|rumpusvehicles.fev']==1 and "
+                    "n['Audio|rumpusvehicles.fev:spd_hovercar']==1 and n['Audio|tomahawk.fev']==1 and "
+                    "n['Audio|steps.fev']==1 and n['Audio|clothfoley.fev']==1 and n['Audio|piratefoley.fev']==1 end)()";
+                CHECK(evaluate(s, banks.c_str()));
+                CHECK(run(s, "return DataMap", ("@" + file).c_str(), 0) == 0);
+                CHECK(evaluate(s, banks.c_str()));
+                lua_close(s);
+            }
         }
         // Installed map fixtures: validate the cross-map edge that synthetic merged maps hid.
         for (const auto* name : {"coredatamap", "toyboxdatamap"}) {
@@ -1244,11 +1278,12 @@ int main() {
             if (!std::strcmp(name,"toyboxdatamap")) {
                 CHECK(evaluate(inspected,R"lua((function()
                     local files = DataMap.Include.inc_tbgamemode_toybox.Files
-                    local count = 0
+                    local count, throws = 0, 0
                     for _,file in ipairs(files) do
                         if file == 'Audio|rumpusvehicles.fev:spd_hovercar' then count = count + 1 end
+                        if file == 'Audio|tomahawk.fev' then throws = throws + 1 end
                     end
-                    return count == 1 and files[1] == 'Audio|rumpusvehicles.fev'
+                    return count == 1 and throws == 1 and files[1] == 'Audio|rumpusvehicles.fev'
                         and files[2] == 'Audio|rumpuscarbody.fev'
                 end)())lua"));
             }

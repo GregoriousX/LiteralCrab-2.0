@@ -23,6 +23,8 @@ set(MINHOOK
     src/minhook/hde/hde32.c
 )
 add_library(LiteralCrab SHARED
+    src/car_reactions.cpp
+    src/footsteps.cpp
     src/mods.cpp
     src/toybox_limits.cpp
     src/city_view.cpp
@@ -195,6 +197,22 @@ if(LITERALCRAB_DI2_TESTS)
     target_compile_options(di2_character_combat_trace_tests PRIVATE /W4 /utf-8 /permissive-)
     target_link_libraries(di2_character_combat_trace_tests PRIVATE user32)
     add_test(NAME di2_character_combat_trace COMMAND di2_character_combat_trace_tests)
+
+    add_executable(di2_footsteps_tests tests/footsteps.cpp src/common.cpp)
+    target_include_directories(di2_footsteps_tests PRIVATE src)
+    target_compile_definitions(di2_footsteps_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX
+        _CRT_SECURE_NO_WARNINGS LITERALCRAB_VERSION="${PROJECT_VERSION}")
+    target_compile_options(di2_footsteps_tests PRIVATE /W4 /utf-8 /permissive-)
+    target_link_libraries(di2_footsteps_tests PRIVATE user32)
+    add_test(NAME di2_footsteps COMMAND di2_footsteps_tests)
+
+    add_executable(di2_car_reactions_tests tests/car_reactions.cpp src/common.cpp)
+    target_include_directories(di2_car_reactions_tests PRIVATE src)
+    target_compile_definitions(di2_car_reactions_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX
+        _CRT_SECURE_NO_WARNINGS LITERALCRAB_VERSION="${PROJECT_VERSION}")
+    target_compile_options(di2_car_reactions_tests PRIVATE /W4 /utf-8 /permissive-)
+    target_link_libraries(di2_car_reactions_tests PRIVATE user32)
+    add_test(NAME di2_car_reactions COMMAND di2_car_reactions_tests)
 
     add_executable(di2_character_crash_trace_tests tests/character_crash_trace.cpp)
     target_include_directories(di2_character_crash_trace_tests PRIVATE src)

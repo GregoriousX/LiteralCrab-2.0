@@ -7,6 +7,8 @@
 #include "asset_loader.hpp"
 #include "toybox_limits.hpp"
 #include "toybox_audio.hpp"
+#include "footsteps.hpp"
+#include "car_reactions.hpp"
 #include "city_view.hpp"
 #include "toybox_share.hpp"
 #include "character_freedom.hpp"
@@ -76,6 +78,8 @@ bool installMods(HMODULE host) {
         index.disabledBuiltins = disabledBuiltinLabels();
         for (const auto& label : index.disabledBuiltins)
             log("Mods: diagnostic DisableBuiltin skips built-in patch '%s'.", label.c_str());
+        if (config().mods && !builtinDisabled("car_reactions")) installCarReactions(host);
+        if (config().mods && !builtinDisabled("footsteps")) installFootsteps(host);
         if (config().mods && config().charactersInAnyPlayset) installCharacterFreedom(host);
         addToyBoxLimits(index, config().toyBoxLimitScale);
         if (config().mods) addToyBoxCarAudio(index);
@@ -91,7 +95,10 @@ bool installMods(HMODULE host) {
             index.addBuiltinPatch({"presentation/gameload.lua", "presentation/gamesaveloadugcbase.lua"}, "toybox_share_catalogue",
                 std::string(toyBoxShareCataloguePatch), "{}");
         }
-        if (characterFreedomActive()) addCharacterFreedomPatches(index);
+        if (characterFreedomActive()) {
+            addCharacterFreedomPatches(index);
+            addVisitorAudio(index);
+        }
         if (config().toyBoxLimitScale > 1)
             log("Toy Box: LimitScale %.3f requested; waiting for the native limit table. Gameplay validation pending.",
                 config().toyBoxLimitScale);
