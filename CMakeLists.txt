@@ -177,6 +177,13 @@ if(LITERALCRAB_DI2_TESTS)
     target_compile_options(di2_preload_tests PRIVATE /W4 /utf-8 /permissive-)
     target_link_libraries(di2_preload_tests PRIVATE user32)
     add_test(NAME di2_preload COMMAND di2_preload_tests)
+    # Includes src/minhook/hook.c to reach its thread list.
+    add_executable(di2_minhook_threads_tests tests/minhook_threads.c src/minhook/buffer.c
+        src/minhook/trampoline.c src/minhook/hde/hde32.c)
+    target_include_directories(di2_minhook_threads_tests PRIVATE include)
+    target_compile_definitions(di2_minhook_threads_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(di2_minhook_threads_tests PRIVATE /utf-8)
+    add_test(NAME di2_minhook_threads COMMAND di2_minhook_threads_tests)
     add_executable(di2_message_budget_tests tests/message_budget.cpp)
     target_include_directories(di2_message_budget_tests PRIVATE src)
     target_compile_definitions(di2_message_budget_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

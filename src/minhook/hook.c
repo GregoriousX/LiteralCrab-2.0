@@ -28,6 +28,7 @@
 
 #include <windows.h>
 #include <tlhelp32.h>
+#include <processsnapshot.h>
 #include <limits.h>
 
 #include "../../include/minhook/MinHook.h"
@@ -260,11 +261,82 @@ static VOID ProcessThreadIPs(HANDLE hThread, UINT pos, UINT action)
 }
 
 //-------------------------------------------------------------------------
+// LiteralCrab: lists this process's threads only (Windows 8.1+). A Toolhelp thread snapshot covers
+// the whole system and costs tens of milliseconds for every enabled hook.
+// Returns FALSE with pThreads empty when unavailable; the caller then uses Toolhelp.
+static BOOL EnumerateProcessThreads(PFROZEN_THREADS pThreads)
+{
+    typedef DWORD (WINAPI *CAPTURE)(HANDLE, PSS_CAPTURE_FLAGS, DWORD, HPSS *);
+    typedef DWORD (WINAPI *QUERY)(HPSS, PSS_QUERY_INFORMATION_CLASS, void *, DWORD);
+    typedef DWORD (WINAPI *RELEASE)(HANDLE, HPSS);
+    typedef DWORD (WINAPI *WALK)(HPSS, PSS_WALK_INFORMATION_CLASS, HPSSWALK, void *, DWORD);
+    typedef DWORD (WINAPI *CREATEMARKER)(PSS_ALLOCATOR const *, HPSSWALK *);
+    typedef DWORD (WINAPI *FREEMARKER)(HPSSWALK);
+
+    HMODULE      hKernel      = GetModuleHandleW(L"kernel32.dll");
+    CAPTURE      capture      = hKernel ? (CAPTURE)GetProcAddress(hKernel, "PssCaptureSnapshot") : NULL;
+    QUERY        query        = hKernel ? (QUERY)GetProcAddress(hKernel, "PssQuerySnapshot") : NULL;
+    RELEASE      release      = hKernel ? (RELEASE)GetProcAddress(hKernel, "PssFreeSnapshot") : NULL;
+    WALK         walk         = hKernel ? (WALK)GetProcAddress(hKernel, "PssWalkSnapshot") : NULL;
+    CREATEMARKER createMarker = hKernel ? (CREATEMARKER)GetProcAddress(hKernel, "PssWalkMarkerCreate") : NULL;
+    FREEMARKER   freeMarker   = hKernel ? (FREEMARKER)GetProcAddress(hKernel, "PssWalkMarkerFree") : NULL;
+
+    HPSS     hSnapshot = NULL;
+    HPSSWALK hMarker   = NULL;
+    BOOL     succeeded = FALSE;
+    PSS_THREAD_INFORMATION info;
+
+    if (!capture || !query || !release || !walk || !createMarker || !freeMarker)
+        return FALSE;
+    if (capture(GetCurrentProcess(), PSS_CAPTURE_THREADS, 0, &hSnapshot) != ERROR_SUCCESS)
+        return FALSE;
+
+    if (query(hSnapshot, PSS_QUERY_THREAD_INFORMATION, &info, sizeof(info)) == ERROR_SUCCESS
+        && info.ThreadsCaptured != 0 && info.ThreadsCaptured < 0x10000
+        && createMarker(NULL, &hMarker) == ERROR_SUCCESS)
+    {
+        pThreads->capacity = info.ThreadsCaptured;
+        pThreads->pItems   = (LPDWORD)HeapAlloc(g_hHeap, 0, pThreads->capacity * sizeof(DWORD));
+        if (pThreads->pItems != NULL)
+        {
+            PSS_THREAD_ENTRY entry;
+            DWORD walked = 0;
+            DWORD status;
+            while ((status = walk(hSnapshot, PSS_WALK_THREADS, hMarker, &entry, sizeof(entry))) == ERROR_SUCCESS
+                && walked < info.ThreadsCaptured)
+            {
+                ++walked;
+                if (entry.ThreadId != GetCurrentThreadId())
+                    pThreads->pItems[pThreads->size++] = entry.ThreadId;
+            }
+            succeeded = (status == ERROR_NO_MORE_ITEMS && walked == info.ThreadsCaptured);
+        }
+        freeMarker(hMarker);
+    }
+    release(GetCurrentProcess(), hSnapshot);
+
+    if (!succeeded || pThreads->size == 0)
+    {
+        if (pThreads->pItems != NULL)
+            HeapFree(g_hHeap, 0, pThreads->pItems);
+        pThreads->pItems   = NULL;
+        pThreads->capacity = 0;
+        pThreads->size     = 0;
+    }
+    return succeeded;
+}
+
+//-------------------------------------------------------------------------
 static BOOL EnumerateThreads(PFROZEN_THREADS pThreads)
 {
     BOOL succeeded = FALSE;
 
-    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    HANDLE hSnapshot;
+
+    if (EnumerateProcessThreads(pThreads))
+        return TRUE;
+
+    hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (hSnapshot != INVALID_HANDLE_VALUE)
     {
         THREADENTRY32 te;
