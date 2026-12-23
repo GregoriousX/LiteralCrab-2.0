@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "common.hpp"
+#include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cmath>
 #include <cstdio>
@@ -14,6 +16,7 @@ namespace {
     std::wstring directory;
     HANDLE logFile = INVALID_HANDLE_VALUE;
     SRWLOCK logLock = SRWLOCK_INIT;
+    std::atomic<unsigned> presented{};
 }
 void openLogAndConfig(HMODULE module) {
     wchar_t path[32768]{};
@@ -49,6 +52,8 @@ void openLogAndConfig(HMODULE module) {
     if (!_wcsicmp(sync, L"off")) settings.vsync = VSync::Off;
     else if (!_wcsicmp(sync, L"on")) settings.vsync = VSync::On;
     else if (_wcsicmp(sync, L"auto")) log("Invalid VSync; using auto.");
+    settings.sleeplessWindow = GetPrivateProfileIntW(L"Display", L"SleeplessWindow", 0, iniPath) != 0;
+    settings.messageBudget = (std::min)(GetPrivateProfileIntW(L"Display", L"MessageBudget", 3, iniPath), 50u);
     settings.diagnostics = GetPrivateProfileIntW(L"Display", L"Diagnostics", 0, iniPath) != 0;
     wchar_t gammaText[32]{};
     GetPrivateProfileStringW(L"Video", L"Gamma", L"default", gammaText, 32, iniPath);
@@ -88,6 +93,18 @@ void openLogAndConfig(HMODULE module) {
             if (parsed > 3.f) log("Display PropDistance clamped to 3.");
         }
     }
+    wchar_t trafficText[32]{};
+    GetPrivateProfileStringW(L"Display", L"TrafficDistance", L"default", trafficText, 32, iniPath);
+    if (trafficText[0] && _wcsicmp(trafficText, L"default")) {
+        wchar_t* trafficEnd{};
+        const float parsed = wcstof(trafficText, &trafficEnd);
+        if (trafficEnd == trafficText || *trafficEnd != L'\0' || !std::isfinite(parsed) || parsed < 1.f)
+            log("Invalid Display TrafficDistance. Moving traffic keeps the native distance.");
+        else {
+            settings.trafficDistance = clampTrafficDistance(parsed);
+            if (parsed > 2.f) log("Display TrafficDistance clamped to 2.");
+        }
+    }
     wchar_t parkedText[32]{};
     GetPrivateProfileStringW(L"Display", L"ParkedCarDistance", L"default", parkedText, 32, iniPath);
     if (parkedText[0] && _wcsicmp(parkedText, L"default")) {
@@ -111,6 +128,7 @@ void openLogAndConfig(HMODULE module) {
         log("Video Gamma %.3f requested (0.5 is the normal picture, higher is brighter).", settings.gamma);
     settings.skipIntro = GetPrivateProfileIntW(L"Startup", L"SkipIntro", 0, iniPath) != 0;
     settings.shortHostTimeout = GetPrivateProfileIntW(L"Startup", L"ShortHostTimeout", 1, iniPath) != 0;
+    settings.preloadArchives = GetPrivateProfileIntW(L"Startup", L"PreloadArchives", 1, iniPath) != 0;
     wchar_t delayText[32]{};
     GetPrivateProfileStringW(L"Camera", L"ReturnDelay", L"default", delayText, 32, iniPath);
     if (delayText[0] && _wcsicmp(delayText, L"default")) {
@@ -159,6 +177,9 @@ void openLogAndConfig(HMODULE module) {
     settings.traceCharacterFreedom = GetPrivateProfileIntW(L"Gameplay", L"TraceCharacterFreedom", 0, iniPath) != 0;
 }
 const Config& config() noexcept { return settings; }
+void notePresent() noexcept { presented.fetch_add(1, std::memory_order_relaxed); }
+unsigned presentCount() noexcept { return presented.load(std::memory_order_relaxed); }
+bool firstPresentSeen() noexcept { return presentCount() != 0; }
 const wchar_t* pluginDirectory() noexcept { return directory.c_str(); }
 void saveMode(Mode mode) {
     if (settings.rememberMode && iniPath[0] &&

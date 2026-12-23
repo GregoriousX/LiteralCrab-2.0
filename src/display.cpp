@@ -737,6 +737,7 @@ namespace {
         serviceGamma();
         queueWindow();
         // No periodic logging here: log() performs synchronous file I/O on the render thread.
+        notePresent();
         if (++presents == 1)
             log("First Present: render %ux%u; managed=%d.",bufferWidth.load(),bufferHeight.load(),managed.load());
         else if (statsRequested.load(std::memory_order_relaxed) && statsRequested.exchange(false))

@@ -71,6 +71,28 @@ Examples for the existing `[Display]` section:
 
 Very high uncapped rates can stutter because of the game's timing granularity. If pacing is uneven, try a sustainable cap such as 60 or 120. Driver-level caps and VSync overrides can change the result.
 
+## Hitches while moving the mouse
+
+```ini
+[Display]
+MessageBudget=3
+```
+
+Before each frame the game handles waiting window messages until none are left. While the mouse moves, new ones can arrive as fast as the game handles them, and no picture is drawn in the meantime. Measured hitches lasted about 20 to 380 ms at an otherwise steady 118 FPS. `MessageBudget` ends that work after about 3 ms per frame. The remaining messages stay in order and are handled in the next frame. Range 0 to 50, `0` restores the original loop.
+
+**Polski:** Gra przed każdą klatką obsługuje komunikaty Windows, aż kolejka będzie pusta. Podczas ruchu myszą mogło to zatrzymać obraz nawet na 0,4 s. `MessageBudget=3` ogranicza tę pracę do ok. 3 ms na klatkę, a pozostałe komunikaty czekają na następną. `0` przywraca oryginalne działanie.
+
+### Sleepless window thread
+
+```ini
+[Display]
+SleeplessWindow=0
+```
+
+When no window message is waiting, the game sleeps for 1 ms before the frame. `1` skips that sleep once per drawn frame, similar to the "Sleepless Window Thread" option of Special K. Without new frames the original sleep stays, so a minimized game does not use a full CPU core. The window thread normally waits for the render thread anyway, so expect at most a small effect. There is no matching render thread option: its loop only yields with `Sleep(0)`.
+
+**Polski:** `SleeplessWindow=1` pomija uśpienie na 1 ms przed klatką, podobnie jak „Sleepless Window Thread” w Special K. Efekt powinien być niewielki, bo wątek okna i tak zwykle czeka na wątek renderowania.
+
 ## Brightness
 
 Set `[Video] Gamma` to **`default`** or a number from **`0` to `1`**:
@@ -120,9 +142,10 @@ Street lamps, benches, fire hydrants, phone booths, mailboxes and newspaper boxe
 ```ini
 [Display]
 ParkedCarDistance=default
+TrafficDistance=default
 ```
 
-Parked cars are placed from traffic markers out to 200 m. `ParkedCarDistance` multiplies that (`2` = 400 m, as on PS4 and Xbox One), up to `3`, and needs `[Mods] Enabled=1`. **Experimental:** in one A/B test, Crystal McQueen could not drive in Avengers and the next character swap crashed while parked cars and props were both doubled; with both native it worked. The two halves were split into separate options to find which one is responsible. Moving traffic is unchanged, because cars stop updating beyond 170 m on PC.
+Both options extend street traffic in the Avengers and Spider-Man cities and need `[Mods] Enabled=1`. They are experimental and off by default. `ParkedCarDistance` multiplies the 80-200 m placement range of parked cars: `1.5` gives 120-300 m, the maximum is `3`. `TrafficDistance` does the same for moving cars, normally placed at 80-150 m: `1.5` gives 120-225 m, the maximum is `2`. The number of cars does not change, so the same cars cover a larger area. Affected cars fade in over 0.25 seconds. Playable car characters keep their own settings.
 
 ## Detail distance
 
@@ -143,6 +166,17 @@ ReturnDelay=default
 ```
 
 `default` keeps each camera's native timing. A number sets the wait after rotating the view, in seconds, for every camera: `0` returns immediately, `5` waits five seconds, up to `3600`.
+
+## World loading
+
+```ini
+[Startup]
+PreloadArchives=1
+```
+
+The first world loading after a Windows start is slower because the game opens many small archives one at a time from the disk. The mod remembers the names of archives the game opens in `LiteralCrab.preload.txt` beside the ASI. At the next start it reads them in the background once the game starts drawing, so Windows already holds them in its file cache when you enter a world. It has no effect in the first session, and entering a world immediately after the menu appears leaves less time for it. Reading is limited to a quarter of the free memory and at most 1.5 GB. No game file is changed. Delete the text file to start over, or set `0` to turn it off.
+
+**Polski:** Pierwsze ładowanie świata po starcie Windows trwa dłużej, bo gra otwiera po kolei wiele małych archiwów z dysku. Mod zapamiętuje ich nazwy w `LiteralCrab.preload.txt` i przy następnym uruchomieniu wczytuje je w tle do pamięci podręcznej Windows. Działa od drugiej sesji. `PreloadArchives=0` wyłącza tę funkcję.
 
 ## Screenshots and troubleshooting
 

@@ -46,6 +46,20 @@ namespace {
             resource->GetLevelDesc(0, &desc) : E_FAIL;
         return SUCCEEDED(result) && desc.Width == width && desc.Height == height;
     }
+    // Runs for every scene view on the render thread. VirtualQuery waits for the process's
+    // address-space lock, which the game's own allocator takes often, so check each
+    // environment once. The game reads the same pointer itself right after this call.
+    std::uintptr_t checkedEnvironment{};
+    std::uint8_t* sceneTemplateTarget() {
+        const auto environment = pointerAt(reinterpret_cast<const void*>(image + GameProfile::sceneEnvironmentRva));
+        if (!environment) return nullptr;
+        auto mainTarget = reinterpret_cast<std::uint8_t*>(environment + sceneConfigsOffset + 0x950);
+        if (environment != checkedEnvironment) {
+            if (!readable(mainTarget, 0x90)) return nullptr;
+            checkedEnvironment = environment;
+        }
+        return mainTarget;
+    }
     void* __cdecl sceneSizeReference() {
         const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - image;
         // The native fast path equates the presentation size with the scene template's
@@ -53,12 +67,7 @@ namespace {
         // against its actual target lets the native cache build correctly sized colour,
         // depth, SSAO, postprocess and material parameters together.
         if (caller == GameProfile::sceneTemplateComparison + 5 || caller == GameProfile::hudTemplateComparison + 5) {
-            const auto environmentSlot = reinterpret_cast<const void*>(image + GameProfile::sceneEnvironmentRva);
-            if (readable(environmentSlot, 4)) {
-                const auto environment = pointerAt(environmentSlot);
-                auto mainTarget = reinterpret_cast<std::uint8_t*>(environment + sceneConfigsOffset + 0x950);
-                if (environment && readable(mainTarget, 0x90)) return mainTarget;
-            }
+            if (auto* target = sceneTemplateTarget()) return target;
         }
         return reinterpret_cast<void* (__cdecl*)()>(targetGetterOriginal)();
     }
@@ -98,7 +107,8 @@ void initializeRenderTargetResize(HMODULE host) {
     if (!available) { log("Scene resolution synchronization skipped: framebuffer code does not match."); return; }
     contextPointer = pointerAt(reinterpret_cast<const void*>(image + GameProfile::targetRva + 1));
     createDefault = image + GameProfile::createDefaultTargetRva;
-    sceneAvailable = codeMatches(image + GameProfile::mainTextureDescriptionRva, GameProfile::mainTextureDescriptionPattern) &&
+    sceneAvailable = readable(reinterpret_cast<const void*>(image + GameProfile::sceneEnvironmentRva), 4) &&
+        codeMatches(image + GameProfile::mainTextureDescriptionRva, GameProfile::mainTextureDescriptionPattern) &&
         codeMatches(image + GameProfile::updateSplitScreensRva, GameProfile::updateSplitScreensPattern) &&
         codeMatches(image + GameProfile::sceneTemplateComparison, GameProfile::sceneTemplateComparisonPattern) &&
         codeMatches(image + GameProfile::hudTemplateComparison, GameProfile::hudTemplateComparisonPattern) &&

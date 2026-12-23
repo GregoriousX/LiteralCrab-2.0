@@ -158,6 +158,15 @@ struct GameProfile {
     // ExpendablesManager constructor tail: squared pop-in (7800) and pop-out (8000) distances
     // for street props are loaded from shared constants into the manager at +4 and +8.
     // The 8000 constant has other readers, so the option redirects the two operands instead.
+    // Window message loop (PeekMessageW until empty) that runs before each frame.
+    static constexpr std::uint32_t messageLoopRva = 0xC8DB0, messageLoopReturn = 0xC8DDF;
+    static constexpr const char* messageLoopPattern =
+        "83 EC 20 53 55 8B 2D ?? ?? ?? ?? 56 8B 35 ?? ?? ?? ?? 57 8B 3D ?? ?? ?? ?? 89 4C 24 10 32 DB 90 "
+        "6A 01 6A 00 6A 00 6A 00 8D 44 24 24 50 FF D5 85 C0 75 0D 8B 4C 24 10 E8 ?? ?? ?? ?? 84 C0 75 23 "
+        "83 7C 24 18 12 74 12";
+    // Its Sleep(1) when no message was waiting.
+    static constexpr std::uint32_t messageSleepRva = 0xC8E13, messageSleepReturn = 0xC8E1F;
+    static constexpr const char* messageSleepPattern = "84 DB 75 08 6A 01 FF 15 ?? ?? ?? ?? 5F 5E 5D 32 C0 5B 83 C4 20 C3";
     static constexpr std::uint32_t propCtorRva = 0xED71C0;
     static constexpr std::uint32_t propStoreRva = 0xED7455;
     static constexpr const char* propStorePattern =

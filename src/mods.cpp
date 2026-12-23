@@ -10,6 +10,7 @@
 #include "footsteps.hpp"
 #include "car_reactions.hpp"
 #include "city_view.hpp"
+#include "draw_distance.hpp"
 #include "toybox_share.hpp"
 #include "character_freedom.hpp"
 #include "character_freedom_data.hpp"
@@ -84,7 +85,12 @@ bool installMods(HMODULE host) {
         addToyBoxLimits(index, config().toyBoxLimitScale);
         if (config().mods) addToyBoxCarAudio(index);
         addCityView(index, config().showWholeCity);
-        addParkedCarDistance(index, config().parkedCarDistance);
+        const float moving = config().mods && !builtinDisabled("traffic_distance") &&
+            installTrafficDistance(host, config().trafficDistance) ? config().trafficDistance : 0.f;
+        const float parked = config().mods && !builtinDisabled("parked_car_distance") ? config().parkedCarDistance : 0.f;
+        addTrafficDistance(index, moving);
+        addParkedCarDistance(index, parked);
+        if ((moving || parked) && !builtinDisabled("traffic_fade")) installTrafficFade(host, moving, parked);
         if (toyBoxShareActive()) {
             index.addBuiltinPatch({"presentation/toyboxselectmenu.lua"}, "toybox_share",
                 std::string(toyBoxShareMenuPatch), "{}");

@@ -42,11 +42,14 @@ inline DetailCull detailCullRadii(float multiplier) noexcept {
     return {nativePop / scale, nativeFade / scale};
 }
 // [Display] PropDistance. Street props (lamps, benches, hydrants, phone booths) are spawned
-// within sqrt(7800) m (~88 m) of the camera and removed beyond sqrt(8000) m; parked cars are
-// placed out to 200 m. The multiplier scales those distances; 0 means native.
+// within sqrt(7800) m (~88 m) of the camera and removed beyond sqrt(8000) m.
 inline float clampPropDistance(float multiplier) noexcept {
     if (!std::isfinite(multiplier) || multiplier <= 1.f) return 0.f;
     return multiplier > 3.f ? 3.f : multiplier;
+}
+inline float clampTrafficDistance(float multiplier) noexcept {
+    if (!std::isfinite(multiplier) || multiplier <= 1.f) return 0.f;
+    return multiplier > 2.f ? 2.f : multiplier;
 }
 // Expendable pop-in/pop-out compare squared distances.
 struct PropRadii { float popinSquared, popoutSquared; };

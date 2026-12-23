@@ -9,6 +9,7 @@ What limits how far you can see in Disney Infinity 2.0 Gold Edition (PC), checke
 | **Visibility regions** | Draws only the city blocks listed as visible from the camera's region; everything else is skipped | Avengers: 280 `VIS_Region*` / 130 `VIS_Building*` cells; Spider-Man: `VizRegion_Low/High/Building` cells | **Yes: `[Display] ShowWholeCity`** (off by default) |
 | **Street props (expendables)** | Lamps, benches, hydrants, phone booths, mailboxes and news boxes are created near the camera | about 88 m (squared 7800), removed beyond about 89 m | **Yes: `[Display] PropDistance`** (off by default) |
 | **Parked cars (traffic)** | Placed from traffic markers | 80–200 m, removed beyond 200–215 m | Experimental: `[Display] ParkedCarDistance`, via zone data |
+| **Moving cars (traffic)** | Placement, recycling and AI shutdown for street traffic | 80–150 m in view, recycled at 150–165 m, shutdown at 170 m | Experimental `[Display] TrafficDistance` |
 | Contribution (small-object) culling | Hides objects that are only a few pixels wide | 5 px pop, 10 px fade radius at 1280x720 | **Yes: `[Display] DetailDistance`** (off by default) |
 | Camera far plane | Hard cut-off for everything | 10000 m | Not needed: the maps are far smaller |
 | Per-actor distance fade (`DistanceAlphaFadeStart/End`) | Fades a few placed actors | Spider-Man: elevated trains 250–280 m, lift 160–190 m, pads 100–150 m; Avengers city mesh: only Stark Tower glass | Possible with a world-file asset mod; not built in |
@@ -22,7 +23,15 @@ What limits how far you can see in Disney Infinity 2.0 Gold Edition (PC), checke
 
 With `ShowWholeCity` and `DetailDistance` the map geometry is already there, but many street objects are not: they are spawned actors. Street lamps, benches, hydrants and similar props are placed as `…_EXPPOP:` expendables. The expendables manager loads one only when the camera is within a squared distance of 7800 (about 88 m) and unloads it beyond 8000 (about 89 m), with twice those values during cut-scenes. Its constructor (EXE RVA `0xED71C0`) copies the two values from shared constants into the manager (`+4`, `+8`). The 8000 constant has other readers, so `PropDistance` redirects the constructor's two operands to its own values instead of changing the constants. The manager is created by the game-systems setup after the ASI loads; if it already exists, the fields are updated directly.
 
-Parked cars come from the traffic system. It reads per-zone `Recycle…DistanceParkedCars` values from `zonelist.lua` with defaults 200/215/80/80/200 m (confirmed in the PC executable). The PS4 and Xbox One builds double the far values. `ParkedCarDistance` (originally part of `PropDistance`) adds `RecycleOutNear`, `RecycleOutFar` and `RecycleInFar` for parked cars to `AVG_NYCity` and `SPD_Master`, scaled by the multiplier, and refuses to touch a zone that already sets them. Moving cars are left alone: on PC they shut down beyond 170 m, so bringing them in farther would freeze them.
+A read-only sample of a running Avengers session with native prop distance found 574 registered props and 16 loaded. Measured from the centre of the loaded ones, 17 lie within 88 m, 48 within 132 m and 90 within 177 m. Most props on a visible street are therefore missing until the camera gets close, which remains visible even with the longer traffic distances. The game's optional camera-frustum check for props is off, so turning the camera does not load or unload them.
+
+Both traffic options require `[Mods] Enabled=1` and default to native distances. They patch `AVG_NYCity` and `SPD_Master` in `zonelist.lua` independently. Each skips a zone that already sets one of the values it would change. Neither increases car counts, so the same cars may be spread over a larger area.
+
+`ParkedCarDistance=1.5` extends the placement range in view from 80–200 to 120–300 m. It scales both recycling thresholds from 200/215 to 300/322.5 m. The offscreen recycling distance follows the inner placement distance to avoid repeatedly moving a car into the same spot.
+
+The traffic system favors nearby markers ahead of the player. A larger outer range alone can still leave distant streets empty. For either extended range, the corresponding cars now fade in over 0.25 seconds after relocation. This leaves the original placement timer intact. Use `DisableBuiltin=traffic_fade` to compare with the original one-second fade.
+
+`TrafficDistance=1.5` extends moving car placement in view from 80–150 to 120–225 m and recycling from 150–165 to 225–247.5 m. The maximum multiplier is 2. A checked call in the moving traffic branch of `TrafficActorVehicle::EnterNewType` increases AI shutdown from 170 to 255 m when the four zone distances match. If this call cannot be verified, the mod skips the moving car zone patch. The parked branch, shared engine constants and playable car definitions remain unchanged.
 
 
 ### Visibility regions (main limit; implemented)
@@ -64,15 +73,21 @@ The render setup resets near/far to 0.5 m / 10000 m for every scene (code at RVA
 
 Fog distances are authored per world in scene settings (skydome packages) and are part of the look of each map. Neither New York world is split into streamed sections, so there is no streaming radius to extend.
 
-## Known issue: car characters with doubled distances
+## Resolved report: car characters with doubled distances
 
 With `PropDistance=2`, which then also doubled parked cars, Crystal McQueen could not drive in the Avengers city (only the camera moved) and the next swap, to Francesco, crashed. With `PropDistance=default` and every other option unchanged, both drove and swapped normally. One run each; the failing run had no exception trace. A static check found no shared limit: the Avengers "Transports" agent budget (8) counts only the summoned S.H.I.E.L.D. motorcycle, skycycles and snowmobile, not traffic or car characters, and parked cars have their own density limit. The parked-car half is now the separate `ParkedCarDistance`, so each half can be tested on its own.
+
+Version 0.9.27 gave the car reaction messages separate handlers, which removes a plausible cause of the swap crash. With 0.9.34, `PropDistance=2`, `ParkedCarDistance=1.5` and `TrafficDistance=1.5`, every car character drove normally in a player test. The original cause was never captured, so return `PropDistance` to `default` first if the problem comes back.
 
 ## Performance and risk
 
 `DetailDistance` only lets the engine draw objects it already has loaded. Cost grows with the number of extra objects per frame: expect more CPU time in culling and draw submission and some GPU time. Start with `2`; values above `4` rarely add anything visible because the remaining objects are below one pixel. In game it made no visible difference in New York, because region culling hides those blocks first. `ShowWholeCity` is the option that matters there; its FPS cost is not measured yet. Distant blocks also stay hazy: that is the authored fog.
 
 ## Polski — podsumowanie
+
+Aktualizacja (0.9.34): wszystkie auta-postacie działały w teście gracza przy `PropDistance=2` oraz `ParkedCarDistance` i `TrafficDistance` ustawionych na 1.5. Pierwotnej przyczyny dawnego problemu nie udało się uchwycić.
+
+W wersji 0.9.31 `TrafficDistance=1.5` zwiększa zasięg pojawiania się jadących aut w polu widzenia z 80–150 do 120–225 m, a próg wyłączania ich AI ze 170 do 255 m. Maksymalny mnożnik wynosi 2. Osobne `ParkedCarDistance=1.5` zwiększa zasięg zaparkowanych aut z 80–200 do 120–300 m. Obie opcje wymagają `[Mods] Enabled=1`, domyślnie są wyłączone i dotyczą Nowego Jorku w Avengers i Spider-Manie. Liczba pojazdów i ustawienia grywalnych aut pozostają bez zmian. Auta z wydłużonym zasięgiem stają się w pełni widoczne po 0,25 s od przeniesienia. Ustawienie `DisableBuiltin=traffic_fade` przywraca fabryczną sekundę.
 
 Aktualizacja 3: przy `PropDistance=2` (wtedy też z podwojonymi zaparkowanymi autami) Crystal McQueen nie mógł jechać w Avengers, a zmiana na Francesco wywołała awarię; przy `default` wszystko działało. Przyczyny nie znaleziono statycznie. Zaparkowane auta są teraz osobną, eksperymentalną opcją `ParkedCarDistance`, żeby sprawdzić każdą połowę osobno.
 

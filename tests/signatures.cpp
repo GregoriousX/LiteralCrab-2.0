@@ -227,6 +227,8 @@ int main() {
               "pop and fade tables have one reader");
     }
     expectPattern(file, sections, GameProfile::propStoreRva, GameProfile::propStorePattern, "expendables distance stores");
+    expectPattern(file, sections, GameProfile::messageLoopRva, GameProfile::messageLoopPattern, "window message loop");
+    expectPattern(file, sections, GameProfile::messageSleepRva, GameProfile::messageSleepPattern, "window message loop sleep");
     check(read32(file, fileOffset(sections, GameProfile::propStoreRva + GameProfile::propPopinOperand)) == imageBase + GameProfile::propPopinRva,
           "expendables pop-in operand");
     check(read32(file, fileOffset(sections, GameProfile::propStoreRva + GameProfile::propPopoutOperand)) == imageBase + GameProfile::propPopoutRva,

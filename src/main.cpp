@@ -7,6 +7,8 @@
 #include "engine.hpp"
 #include "gamma.hpp"
 #include "startup.hpp"
+#include "preload.hpp"
+#include "message_budget.hpp"
 #include "mods.hpp"
 #include "toybox_share.hpp"
 #include "engine_profile.hpp"
@@ -72,6 +74,10 @@ namespace {
         HMODULE pinned{};
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&initialize), &pinned);
+        // Before Toy Box Share: both watch CreateFileA, and that one may undo its own hook.
+        crabe::di2::installPreload(host);
+        crabe::di2::installMessageBudget(host);
+        crabe::di2::installSleeplessWindow(host);
         crabe::di2::installToyBoxShare(host, crabe::di2::config());
         crabe::di2::installMods(host);
         crabe::di2::log("READY: DI2 display hooks installed before engine startup.");

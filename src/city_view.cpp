@@ -50,12 +50,8 @@ end
 )lua", "{}");
 }
 
-// Parked cars are placed from traffic locators between 80 m and RecycleInFarDistanceParkedCars
-// (200 m) and removed beyond RecycleOut{Near,Far}DistanceParkedCars (200/215 m). The traffic
-// system reads these from the master zone's record with those defaults; the PS4 and Xbox One
-// releases double the far pair. Moving cars are not changed: they shut down beyond 170 m on PC.
-void addParkedCarDistance(mods::Index& index, float multiplier) {
-    const float scale = clampPropDistance(multiplier);
+namespace {
+void addTrafficPatch(mods::Index& index, float scale, bool moving) {
     if (scale == 0.f) return;
     char number[32]{};
     const auto locale = _create_locale(LC_NUMERIC, "C");
@@ -63,7 +59,8 @@ void addParkedCarDistance(mods::Index& index, float multiplier) {
     const int length = _sprintf_s_l(number, sizeof(number), "%.9g", locale, static_cast<double>(scale));
     _free_locale(locale);
     if (length <= 0) return;
-    index.addBuiltinPatch({"zonelist.lua", "contains:TrafficQuarterback"}, "parked_car_distance", R"lua(
+    index.addBuiltinPatch({"zonelist.lua", "contains:TrafficQuarterback"},
+        moving ? "traffic_distance" : "parked_car_distance", R"lua(
 local first, options, log, environment = ...
 local function zonesFrom(root)
     if type(root) ~= "table" then return nil end
@@ -75,18 +72,28 @@ local function zonesFrom(root)
 end
 local zones = zonesFrom(first) or zonesFrom(rawget(environment, "ZoneList"))
 if type(zones) ~= "table" then return end
-local native = {RecycleOutNearDistanceParkedCars = 200, RecycleOutFarDistanceParkedCars = 215,
-                RecycleInFarDistanceParkedCars = 200}
+local native = options.Moving and {
+    RecycleInNearDistanceCars = 80, RecycleInFarDistanceCars = 150,
+    RecycleOutNearDistanceCars = 150, RecycleOutFarDistanceCars = 165
+} or {
+    -- Keep the hidden recycle radius equal to the placement minimum so a
+    -- parked car cannot immediately cycle back into the same offscreen spot.
+    RecycleInNearDistanceParkedCars = 80, RecycleOutInvisibleDistanceParkedCars = 80,
+    RecycleOutNearDistanceParkedCars = 200, RecycleOutFarDistanceParkedCars = 215,
+    RecycleInFarDistanceParkedCars = 200
+}
+local kind = options.Moving and "moving cars" or "parked cars"
 local changed = {}
 for _, name in ipairs({"AVG_NYCity", "SPD_Master"}) do
     local zone = rawget(zones, name)
-    if type(zone) == "table" then
+    if type(zone) == "table" and (not options.Moving or rawget(zone, "TrafficQuarterback") == true) then
         local own = false
         for key in pairs(native) do
             if rawget(zone, key) ~= nil then own = true end
         end
         if own then
-            log("REFUSED: " .. name .. " already sets parked-car distances; unchanged")
+            log("REFUSED: " .. name .. " already sets " ..
+                (options.Moving and "moving-car" or "parked-car") .. " distances; unchanged")
         else
             for key, value in pairs(native) do rawset(zone, key, value * options.Scale) end
             changed[#changed + 1] = name
@@ -94,9 +101,18 @@ for _, name in ipairs({"AVG_NYCity", "SPD_Master"}) do
     end
 end
 if #changed > 0 then
-    log("parked cars placed out to " .. tostring(200 * options.Scale) .. " m in " ..
+    log(kind .. " placed out to " .. tostring((options.Moving and 150 or 200) * options.Scale) .. " m in " ..
         table.concat(changed, ", "))
 end
-)lua", "{Scale=" + std::string(number, static_cast<std::size_t>(length)) + "}");
+)lua", "{Scale=" + std::string(number, static_cast<std::size_t>(length)) +
+        (moving ? ",Moving=true}" : ",Moving=false}"));
+}
+}
+
+void addParkedCarDistance(mods::Index& index, float multiplier) {
+    addTrafficPatch(index, clampPropDistance(multiplier), false);
+}
+void addTrafficDistance(mods::Index& index, float multiplier) {
+    addTrafficPatch(index, clampTrafficDistance(multiplier), true);
 }
 }

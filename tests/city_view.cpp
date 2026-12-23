@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// [Display] PropDistance parked-car patch on zonelist.lua, run through the mod runtime on Lua 5.1.5.
+// Independent moving and parked traffic patches on zonelist.lua, using Lua 5.1.5.
 #include "mods/lua_mods.hpp"
 #include "city_view.hpp"
 #include <cstdarg>
@@ -69,8 +69,9 @@ int main() {
             lua_pop(libraries, 1);
         }
     }
-    const auto runParked = [&](std::string_view source, const char* name, float scale) {
+    const auto runZones = [&](std::string_view source, const char* name, float scale, float moving = 0.f) {
         Index index;
+        crabe::di2::addTrafficDistance(index, moving);
         crabe::di2::addParkedCarDistance(index, scale);
         CHECK(!index.empty());
         CHECK(configure(api, std::move(index), &capture, false));
@@ -82,6 +83,7 @@ int main() {
     };
     for (const float off : {0.f, 1.f, 0.5f}) {
         Index index;
+        crabe::di2::addTrafficDistance(index, off);
         crabe::di2::addParkedCarDistance(index, off);
         CHECK(index.empty() && index.mods.empty());
     }
@@ -90,13 +92,31 @@ int main() {
         "SPD_Master={TrafficQuarterback=true},"
         "SPD_NewYork={MasterZone='SPD_Master'},"
         "GOG_Knowhere={TrafficQuarterback=true}}}}";
-    lua_State* state = runParked(zones, "@gamedb/core/zonelist.lua", 2.f);
+    lua_State* state = runZones(zones, "@gamedb/core/zonelist.lua", 0.f, 1.5f);
+    CHECK(evaluate(state, R"lua((function()
+        local z=ZoneList.Records.Zones
+        local a=z.AVG_NYCity
+        return a.RecycleInNearDistanceCars==120 and a.RecycleInFarDistanceCars==225
+            and a.RecycleOutNearDistanceCars==225 and a.RecycleOutFarDistanceCars==247.5
+            and a.RecycleOutInvisibleDistanceCars==nil and a.RecycleInFarDistanceParkedCars==nil
+            and a.TrafficGroup_CarDensityLimit==20 and z.SPD_Master.RecycleInFarDistanceCars==225
+            and z.SPD_NewYork.RecycleInFarDistanceCars==nil and z.GOG_Knowhere.RecycleInFarDistanceCars==nil
+    end)())lua"));
+    lua_close(state);
+    state = runZones("ZoneList={Records={Zones={AVG_NYCity={TrafficQuarterback=true,RecycleInFarDistanceCars=175},"
+        "SPD_Master={TrafficQuarterback=false}}}}", "@zonelist.lua", 0.f, 1.5f);
+    CHECK(evaluate(state, "ZoneList.Records.Zones.AVG_NYCity.RecycleInFarDistanceCars==175 and "
+        "ZoneList.Records.Zones.AVG_NYCity.RecycleOutFarDistanceCars==nil and "
+        "ZoneList.Records.Zones.SPD_Master.RecycleInFarDistanceCars==nil"));
+    lua_close(state);
+    state = runZones(zones, "@gamedb/core/zonelist.lua", 2.f);
     CHECK(evaluate(state, R"lua((function()
         local z=ZoneList.Records.Zones
         return z.AVG_NYCity.RecycleInFarDistanceParkedCars==400
             and z.AVG_NYCity.RecycleOutFarDistanceParkedCars==430
             and z.AVG_NYCity.RecycleOutNearDistanceParkedCars==400
-            and z.AVG_NYCity.RecycleInNearDistanceParkedCars==nil
+            and z.AVG_NYCity.RecycleInNearDistanceParkedCars==160
+            and z.AVG_NYCity.RecycleOutInvisibleDistanceParkedCars==160
             and z.AVG_NYCity.RecycleInFarDistanceCars==nil and z.AVG_NYCity.TrafficGroup_CarDensityLimit==20
             and z.SPD_Master.RecycleInFarDistanceParkedCars==400
             and z.SPD_NewYork.RecycleInFarDistanceParkedCars==nil
@@ -104,16 +124,16 @@ int main() {
     end)())lua"));
     CHECK(logText.find("parked cars placed out to 400 m in AVG_NYCity, SPD_Master") != std::string::npos);
     lua_close(state);
-    state = runParked(zones, "@gamedb/core/zonelist.lua", 10.f);
+    state = runZones(zones, "@gamedb/core/zonelist.lua", 10.f);
     CHECK(evaluate(state, "ZoneList.Records.Zones.AVG_NYCity.RecycleInFarDistanceParkedCars==600"));
     lua_close(state);
-    state = runParked("ZoneList={Records={Zones={AVG_NYCity={RecycleInFarDistanceParkedCars=250}}}}",
+    state = runZones("ZoneList={Records={Zones={AVG_NYCity={RecycleInFarDistanceParkedCars=250}}}}",
         "@gamedb/core/zonelist.lua", 2.f);
     CHECK(evaluate(state, "ZoneList.Records.Zones.AVG_NYCity.RecycleInFarDistanceParkedCars==250 and "
         "ZoneList.Records.Zones.AVG_NYCity.RecycleOutFarDistanceParkedCars==nil"));
     CHECK(logText.find("AVG_NYCity already sets parked-car distances") != std::string::npos);
     lua_close(state);
-    state = runParked(zones, "@unrelated.lua", 2.f);
+    state = runZones(zones, "@unrelated.lua", 2.f);
     CHECK(evaluate(state, "ZoneList.Records.Zones.AVG_NYCity.RecycleInFarDistanceParkedCars==nil"));
     lua_close(state);
     const auto fixture = fs::path(LITERALCRAB_TEST_ROOT) / "installed/zonelist-stock.lua";
@@ -134,16 +154,31 @@ int main() {
             return z.AVG_NYCity.TrafficQuarterback==true and z.SPD_Master.TrafficQuarterback==true
         end)())lua"));
         lua_close(stock);
-        state = runParked(chunk, "@gamedb/core/zonelist.lua", 2.f);
+        state = runZones(chunk, "@gamedb/core/zonelist.lua", 2.f);
         CHECK(evaluate(state, R"lua((function()
             local z=ZoneList.Records.Zones
             return z.AVG_NYCity.RecycleInFarDistanceParkedCars==400
                 and z.SPD_Master.RecycleOutFarDistanceParkedCars==430
         end)())lua"));
         lua_close(state);
+        for (auto name : {"", "@gamedb/core/zonelist.lua"}) {
+            state = runZones(chunk, name, 1.5f, 1.5f);
+            CHECK(evaluate(state, R"lua((function()
+                local z=ZoneList.Records.Zones
+                local function correct(a)
+                    return a.RecycleInNearDistanceCars==120 and a.RecycleInFarDistanceCars==225
+                        and a.RecycleOutNearDistanceCars==225 and a.RecycleOutFarDistanceCars==247.5
+                        and a.RecycleInFarDistanceParkedCars==300 and a.RecycleOutFarDistanceParkedCars==322.5
+                        and a.RecycleInNearDistanceParkedCars==120 and a.RecycleOutInvisibleDistanceParkedCars==120
+                        and a.TrafficGroup_CarDensityLimit==20
+                end
+                return correct(z.AVG_NYCity) and correct(z.SPD_Master)
+            end)())lua"));
+            lua_close(state);
+        }
     } else std::puts("SKIP: installed zonelist fixture absent");
     lua_close(libraries);
     if (failures) return 1;
-    std::puts("PASS: parked-car distance patch on Lua 5.1.5");
+    std::puts("PASS: traffic distance patches on Lua 5.1.5");
     return 0;
 }

@@ -31,5 +31,19 @@ int main() {
     viewport.height = 720;
     std::memcpy(fakeEnvironment.data() + sceneConfigsOffset + 8, &viewport, sizeof(viewport));
     check(canResizeSceneTargets(3840, 720)); // an existing entry costs no new slot
+    auto& environmentSlot = *reinterpret_cast<std::uintptr_t*>(fakeImage.data() + GameProfile::sceneEnvironmentRva);
+    const auto valid = environmentSlot;
+    const auto expected = fakeEnvironment.data() + sceneConfigsOffset + 0x950;
+    check(sceneTemplateTarget() == expected && checkedEnvironment == valid); // checked once
+    check(sceneTemplateTarget() == expected);
+    environmentSlot = 0;
+    check(!sceneTemplateTarget()); // before the scene exists
+    environmentSlot = 0x1000;
+    check(!sceneTemplateTarget() && checkedEnvironment == valid); // a new pointer is checked again
+    environmentSlot = valid;
+    check(sceneTemplateTarget() == expected);
+    std::vector<std::uint8_t> second(fakeEnvironment.size());
+    environmentSlot = reinterpret_cast<std::uintptr_t>(second.data());
+    check(sceneTemplateTarget() == second.data() + sceneConfigsOffset + 0x950 && checkedEnvironment == environmentSlot);
     std::puts("PASS: actual scene-cache capacity and reused viewport dimensions");
 }

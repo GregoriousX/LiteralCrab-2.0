@@ -28,6 +28,7 @@ add_library(LiteralCrab SHARED
     src/mods.cpp
     src/toybox_limits.cpp
     src/city_view.cpp
+    src/traffic_distance.cpp
     src/toybox_share.cpp
     src/character_freedom.cpp
     src/character_freedom_data.cpp
@@ -55,6 +56,8 @@ add_library(LiteralCrab SHARED
     src/engine.cpp
     src/gamma.cpp
     src/startup.cpp
+    src/preload.cpp
+    src/message_budget.cpp
     src/camera.cpp
     src/draw_distance.cpp
     src/controller.cpp
@@ -167,6 +170,19 @@ if(LITERALCRAB_DI2_TESTS)
         target_link_libraries(di2_character_customization_tests PRIVATE lua51_reference)
         add_test(NAME di2_character_customization COMMAND di2_character_customization_tests)
     endif()
+    add_executable(di2_preload_tests tests/preload.cpp src/preload.cpp src/common.cpp src/imports.cpp)
+    target_include_directories(di2_preload_tests PRIVATE src)
+    target_compile_definitions(di2_preload_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+        LITERALCRAB_VERSION="${PROJECT_VERSION}" LITERALCRAB_TEST_ROOT="${CMAKE_CURRENT_BINARY_DIR}/test-data")
+    target_compile_options(di2_preload_tests PRIVATE /W4 /utf-8 /permissive-)
+    target_link_libraries(di2_preload_tests PRIVATE user32)
+    add_test(NAME di2_preload COMMAND di2_preload_tests)
+    add_executable(di2_message_budget_tests tests/message_budget.cpp)
+    target_include_directories(di2_message_budget_tests PRIVATE src)
+    target_compile_definitions(di2_message_budget_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(di2_message_budget_tests PRIVATE /W4 /utf-8 /permissive-)
+    target_link_libraries(di2_message_budget_tests PRIVATE user32)
+    add_test(NAME di2_message_budget COMMAND di2_message_budget_tests)
     add_executable(di2_policy_tests tests/policy.cpp)
     target_include_directories(di2_policy_tests PRIVATE src)
     target_compile_definitions(di2_policy_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -197,6 +213,14 @@ if(LITERALCRAB_DI2_TESTS)
     target_compile_options(di2_character_combat_trace_tests PRIVATE /W4 /utf-8 /permissive-)
     target_link_libraries(di2_character_combat_trace_tests PRIVATE user32)
     add_test(NAME di2_character_combat_trace COMMAND di2_character_combat_trace_tests)
+
+    add_executable(di2_traffic_distance_tests tests/traffic_distance.cpp src/common.cpp)
+    target_include_directories(di2_traffic_distance_tests PRIVATE src)
+    target_compile_definitions(di2_traffic_distance_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX
+        _CRT_SECURE_NO_WARNINGS LITERALCRAB_VERSION="${PROJECT_VERSION}")
+    target_compile_options(di2_traffic_distance_tests PRIVATE /W4 /utf-8 /permissive-)
+    target_link_libraries(di2_traffic_distance_tests PRIVATE user32)
+    add_test(NAME di2_traffic_distance COMMAND di2_traffic_distance_tests)
 
     add_executable(di2_footsteps_tests tests/footsteps.cpp src/common.cpp)
     target_include_directories(di2_footsteps_tests PRIVATE src)
