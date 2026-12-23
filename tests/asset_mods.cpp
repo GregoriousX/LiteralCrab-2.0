@@ -6,6 +6,7 @@
 #include "mods/zip.hpp"
 #include "minhook/MinHook.h"
 #include <windows.h>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -18,6 +19,25 @@ namespace fs = std::filesystem;
 
 static int failures = 0;
 static void noLog(const char*, ...) {}
+static std::vector<std::string> logLines;
+static void keepLog(const char* format, ...) {
+    char line[1024];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    logLines.emplace_back(line);
+}
+static DWORD WINAPI foreignAttributes(LPCWSTR) { return 0x1234; }
+static std::string readThrough(const fs::path& file) {
+    const HANDLE handle = CreateFileA(file.string().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return "<error " + std::to_string(GetLastError()) + ">";
+    char bytes[64]{};
+    DWORD read{};
+    const bool ok = ReadFile(handle, bytes, sizeof(bytes), &read, nullptr);
+    CloseHandle(handle);
+    return ok ? std::string(bytes, read) : "<read failed>";
+}
 #define CHECK(condition) do { if (!(condition)) { std::printf("FAIL line %d: %s\n", __LINE__, #condition); ++failures; } } while (0)
 
 static void write(const fs::path& file, std::string_view data) {
@@ -223,6 +243,79 @@ int main() {
     }
     setAssetIndexForTest({});
     CHECK(slurp(gameIntro) == "original video");
+    MH_Uninitialize();
+
+    // Files the game does not have. Types it keeps loose become visible to Windows reads, also
+    // from a package; everything else is served by name only and never fills the cache folder.
+    const auto added = root / "added", addedCache = root / "added-cache";
+    write(added / "voices" / "assets" / "sound" / "dialog" / "plk" / "intro.fsb", "polish voice");
+    write(added / "voices" / "assets" / "sound" / "dialog" / "plk2.name", "names");
+    write(added / "voices" / "pack.zip", normalZip({{"assets/sound/new.fev", 0, "packed bank", "packed bank"},
+        {"assets/characters/new/textures/ccc.tbody", 0, "new texture", "new texture"},
+        {"assets/characters/new.dnax", 0, "\xEF\xBB\xBF" "DNA = {}", "\xEF\xBB\xBF" "DNA = {}"},
+        {"assets/characters/raw.oct", 0, "\xEF\xBB\xBFraw", "\xEF\xBB\xBFraw"}}));
+    write(added / "voices" / "assets" / "brand" / "bom.lua", "\xEF\xBB\xBFreturn 3");
+    const std::vector<Mod> addedList = {{"voices", "Voices", (added / "voices").wstring(), 0}};
+    messages.clear();
+    auto extra = AssetIndex::build(game.wstring(), addedCache.wstring(), addedList, messages);
+    CHECK(logged(messages, "Mod voices: 7 asset file(s)."));
+    CHECK(extra.redirects.size() == 3 && extra.find("sound/dialog/plk/intro.fsb") && extra.find("sound/new.fev"));
+    CHECK(!extra.find("characters/new/textures/ccc.tbody") && !fs::exists(addedCache / "assets" / "characters"));
+    CHECK(served(extra, "textures/ccc.tbody") == "new texture" && served(extra, "sound/new.fev") == "packed bank");
+    // Lua text loses its byte-order mark; other formats keep their exact bytes.
+    CHECK(served(extra, "brand/bom.lua") == "return 3" && served(extra, "characters/new.dnax") == "DNA = {}");
+    CHECK(served(extra, "characters/raw.oct") == "\xEF\xBB\xBFraw");
+    // A directory is a complete path component, not a file or a longer name.
+    CHECK(extra.hasDirectory("sound") && extra.hasDirectory("sound/dialog") && extra.hasDirectory("sound/dialog/plk"));
+    CHECK(!extra.hasDirectory("sound/dialog/pl") && !extra.hasDirectory("sound/dialog/plk2") && !extra.hasDirectory(""));
+    CHECK(!extra.hasDirectory("sound/dialog/plk/intro.fsb") && !extra.hasDirectory("sound/") && !extra.hasDirectory("characters"));
+
+    CHECK(MH_Initialize() == MH_OK);
+    CHECK(installFileRedirect(std::move(extra), &keepLog, false));
+    const auto voice = game / "sound" / "dialog" / "plk" / "intro.fsb";
+    CHECK(readThrough(voice) == "polish voice" && readThrough(game / "sound" / "new.fev") == "packed bank");
+    CHECK(readThrough(game / "sound" / "absent.fsb") == "<error 3>");  // Native result and error.
+    CHECK(!fs::exists(voice.parent_path() / "absent"));
+    const auto folder = (game / "sound" / "dialog" / "plk").string();
+    SetLastError(1234);
+    CHECK(GetFileAttributesA(folder.c_str()) == FILE_ATTRIBUTE_DIRECTORY && GetLastError() == 1234);
+    CHECK(GetFileAttributesW((game / "sound" / "dialog" / "plk").wstring().append(L"\\").c_str()) == FILE_ATTRIBUTE_DIRECTORY);
+    CHECK(GetFileAttributesExA(folder.c_str(), GetFileExInfoStandard, &attributes) && attributes.dwFileAttributes == FILE_ATTRIBUTE_DIRECTORY);
+    CHECK(GetFileAttributesA((game / "sound" / "dialog" / "other").string().c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK(GetFileAttributesW(voice.c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(GetFileAttributesA((game / "fmv").string().c_str()) & FILE_ATTRIBUTE_DIRECTORY);  // Real folder, native answer.
+    CHECK(logLines.empty());
+    // Creating a file never lands in a mod.
+    opened = CreateFileW(voice.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+    CHECK(opened == INVALID_HANDLE_VALUE && slurp(added / "voices" / "assets" / "sound" / "dialog" / "plk" / "intro.fsb") == "polish voice");
+    setAssetIndexForTest({});
+    MH_Uninitialize();
+
+    // A replacement removed while the game runs: the original is used and the reason logged.
+    CHECK(MH_Initialize() == MH_OK);
+    write(added / "gone" / "assets" / "fmv" / "intro.bik", "temporary");
+    auto gone = AssetIndex::build(game.wstring(), addedCache.wstring(), {{"gone", "Gone", (added / "gone").wstring(), 0}}, messages);
+    CHECK(installFileRedirect(std::move(gone), &keepLog, false));
+    CHECK(readThrough(gameIntro) == "temporary");
+    fs::remove(added / "gone" / "assets" / "fmv" / "intro.bik");
+    CHECK(readThrough(gameIntro) == "original video");
+    CHECK(GetFileAttributesW(gameIntro.c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(logLines.size() == 1 && logLines[0].find("Win32 2") != std::string::npos);
+    setAssetIndexForTest({});
+    MH_Uninitialize();
+
+    // Another module already hooked one of the functions: that hook survives the refusal.
+    CHECK(MH_Initialize() == MH_OK);
+    auto* attributesTarget = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetFileAttributesW"));
+    void* foreign{};
+    CHECK(MH_CreateHook(attributesTarget, reinterpret_cast<void*>(&foreignAttributes), &foreign) == MH_OK && MH_EnableHook(attributesTarget) == MH_OK);
+    auto refused = AssetIndex::build(game.wstring(), addedCache.wstring(), addedList, messages);
+    logLines.clear();
+    CHECK(!installFileRedirect(std::move(refused), &keepLog, false) && logLines.size() == 1);
+    CHECK(GetFileAttributesW(L"LiteralCrab-foreign-hook") == 0x1234);
+    CHECK(readThrough(voice) == "<error 3>");
+    CHECK(MH_RemoveHook(attributesTarget) == MH_OK);
+    setAssetIndexForTest({});
     MH_Uninitialize();
 
     if (failures) return 1;

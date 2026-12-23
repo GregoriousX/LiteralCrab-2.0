@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Engine-neutral asset mods. A mod supplies files below an "assets" folder, loose in
 // mods\<mod>\assets\ or inside ordinary .zip packages in mods\<mod>\. A file the game keeps on
-// disk (videos, sound banks) is replaced by redirecting its opens. Everything else is served by
-// name when the engine's file loader asks for it, so the game's archives are never rebuilt:
-// startup only lists the mods' files, and data is read when it is requested.
+// disk (videos, sound banks) is replaced or added by redirecting its opens. Everything else is
+// served by name when the engine's file loader asks for it, so the game's archives are never
+// rebuilt: startup only lists the mods' files, and data is read when it is requested.
 #pragma once
 #include "mods/mod_index.hpp"
 #include "mods/zip.hpp"
@@ -37,6 +37,9 @@ public:
     bool empty() const noexcept { return redirects.empty() && members.empty(); }
     // Hot paths: no allocation. path as produced by assetPath(); name as the engine requests it.
     const std::wstring* find(std::string_view path) const noexcept;
+    // True when a redirected file lies below this directory (normalized, no trailing slash), so
+    // a folder that only exists in a mod can be reported to the game.
+    bool hasDirectory(std::string_view path) const noexcept;
     const AssetMember* member(std::string_view name) const noexcept;
     // Reads a member's data; thread-safe. False when the file vanished or is damaged.
     bool read(const AssetMember& member, std::string& data) const noexcept;

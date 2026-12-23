@@ -73,6 +73,10 @@ int main() {
     write(root / "badengine/mod.ini", "[Engine]\nTriggerGuiScreen=yes\n");
     write(root / "badengine2/mod.ini", "[Engine]\nTriggerGuiScreen=2\n");
     write(root / "notamod/readme.txt", "no manifest");
+    // UTF-8 files with a byte-order mark, as Notepad saves them.
+    write(root / "beta/p.lua", "\xEF\xBB\xBFreturn");
+    write(root / "bomonly/mod.ini", "[Patch]\nbom.lua=p.lua\n");
+    write(root / "bomonly/p.lua", "\xEF\xBB\xBF");
 
     std::vector<std::string> messages;
     const auto index = Index::load(root, messages);
@@ -88,6 +92,13 @@ int main() {
     CHECK(logged(messages, "Mod disabled: disabled."));
     CHECK(logged(messages, "Mod escape skipped"));
     CHECK(logged(messages, "Mod bytecode skipped"));
+    CHECK(logged(messages, "Mod bomonly skipped: script is empty: p.lua"));
+    bool stripped = false;
+    for (const auto& script : index.scripts) {
+        stripped = stripped || script.body == "return";
+        CHECK(!script.body.starts_with("\xEF") && !script.source.starts_with("\xEF"));
+    }
+    CHECK(stripped);
     CHECK(logged(messages, "Mod missing skipped"));  // One bad file rejects the whole mod.
     CHECK(logged(messages, "Mod empty (Empty): 0 script(s)."));  // May still bring assets.
     CHECK(logged(messages, "override of presentation/adventures.lua ignored; alpha already replaces it"));

@@ -42,6 +42,13 @@ namespace {
         const auto attributes = GetFileAttributesW(path.c_str());
         return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
     }
+    // File types the PC release keeps outside its archives and opens through Windows: videos,
+    // sound banks, dialogue name tables and dialogue lists.
+    bool keptLoose(std::string_view relative) noexcept {
+        for (const std::string_view type : {".bik", ".fsb", ".fev", ".dlg", ".name"})
+            if (relative.ends_with(type)) return true;
+        return false;
+    }
     std::string fileStamp(const std::wstring& path) {
         WIN32_FILE_ATTRIBUTE_DATA data{};
         if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) throw std::runtime_error("cannot read " + utf8(path));
@@ -173,6 +180,20 @@ const std::wstring* AssetIndex::find(std::string_view path) const noexcept {
     return found != redirects.end() && found->path == path ? &found->target : nullptr;
 }
 
+bool AssetIndex::hasDirectory(std::string_view path) const noexcept {
+    if (path.empty() || path.back() == '/') return false;
+    // Compares against path + '/' without building that string. A file of the same name, or a
+    // longer name such as "rur2" for "rur", is not this directory.
+    const auto found = std::lower_bound(redirects.begin(), redirects.end(), path,
+        [](const AssetRedirect& redirect, std::string_view value) {
+            const auto order = std::string_view(redirect.path).substr(0, value.size()).compare(value);
+            if (order) return order < 0;
+            return redirect.path.size() == value.size() || redirect.path[value.size()] < '/';
+        });
+    return found != redirects.end() && found->path.size() > path.size() &&
+        found->path.compare(0, path.size(), path) == 0 && found->path[path.size()] == '/';
+}
+
 const AssetMember* AssetIndex::member(std::string_view name) const noexcept {
     const auto found = std::lower_bound(members.begin(), members.end(), name,
         [](const AssetMember& item, std::string_view value) { return item.name < value; });
@@ -180,13 +201,19 @@ const AssetMember* AssetIndex::member(std::string_view name) const noexcept {
 }
 
 bool AssetIndex::read(const AssetMember& item, std::string& data) const noexcept {
-    if (!item.package) return readFile(item.file, data);
-    try {
+    if (!item.package) {
+        if (!readFile(item.file, data)) return false;
+    } else try {
         data = item.package->read(item.package->entries()[item.entry]);  // Verifies the CRC.
-        return true;
     } catch (...) {
         return false;
     }
+    // Editors commonly save UTF-8 text with a byte-order mark, which Lua 5.1 rejects. The
+    // game's Lua data formats are served without it; compiled chunks never start with one.
+    const std::string_view name(item.name);
+    if (data.starts_with("\xEF\xBB\xBF") && (name.ends_with(".lua") || name.ends_with(".dnax") ||
+        name.ends_with(".btx") || name.ends_with(".bmx"))) data.erase(0, 3);
+    return true;
 }
 
 AssetIndex AssetIndex::build(const std::wstring& gameAssets, const std::wstring& cache,
@@ -285,6 +312,11 @@ AssetIndex AssetIndex::build(const std::wstring& gameAssets, const std::wstring&
                 // Opened from disk by the game, e.g. videos and sound banks.
                 index.redirects.push_back({relative, source.package ? extract(source, cache + L"\\assets\\" + windowsPath(relative)) : source.file});
             } else {
+                // A new file of a type the game keeps loose is opened through Windows, so it needs
+                // a real file. It stays available by name as well. Other new files are served by
+                // name only, which keeps packaged textures and models out of the cache folder.
+                if (keptLoose(relative))
+                    index.redirects.push_back({relative, source.package ? extract(source, cache + L"\\assets\\" + windowsPath(relative)) : source.file});
                 if (source.package) {
                     const auto method = source.package->entries()[source.entry].method;
                     if (method != 0 && method != 8) throw std::runtime_error("unsupported compression method (use Deflate or Store)");
