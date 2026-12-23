@@ -291,7 +291,8 @@ AssetIndex AssetIndex::build(const std::wstring& gameAssets, const std::wstring&
         slot->second.second = std::move(label);
     };
     for (const auto& [relative, source] : files) {
-        const bool onDisk = isFile(gameAssets + L'\\' + windowsPath(relative));
+        // Nothing else exists outside the archives, so the disk is not asked about every texture.
+        const bool onDisk = (relative.ends_with(".zip") || keptLoose(relative)) && isFile(gameAssets + L'\\' + windowsPath(relative));
         try {
             if (onDisk && relative.ends_with(".zip")) {
                 // A whole replacement archive, ordinary or game-made: its members are served by
