@@ -3,6 +3,7 @@
 #include "draw_distance.hpp"
 #include "common.hpp"
 #include "controller.hpp"
+#include "controller_search.hpp"
 #include "display.hpp"
 #include "engine.hpp"
 #include "gamma.hpp"
@@ -61,6 +62,7 @@ namespace {
         crabe::di2::installGamma(host);
         crabe::di2::installStartup(host);
         crabe::di2::installHostTimeout(host);
+        crabe::di2::installControllerSearchSkip(host);
         crabe::di2::installCamera(host);
         crabe::di2::installDetailDistance(host);
         crabe::di2::installPropDistance(host);

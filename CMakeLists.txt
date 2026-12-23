@@ -56,6 +56,7 @@ add_library(LiteralCrab SHARED
     src/engine.cpp
     src/gamma.cpp
     src/startup.cpp
+    src/controller_search.cpp
     src/preload.cpp
     src/message_budget.cpp
     src/camera.cpp
@@ -228,6 +229,14 @@ if(LITERALCRAB_DI2_TESTS)
     target_compile_options(di2_traffic_distance_tests PRIVATE /W4 /utf-8 /permissive-)
     target_link_libraries(di2_traffic_distance_tests PRIVATE user32)
     add_test(NAME di2_traffic_distance COMMAND di2_traffic_distance_tests)
+
+    add_executable(di2_controller_search_tests tests/controller_search.cpp src/common.cpp)
+    target_include_directories(di2_controller_search_tests PRIVATE src)
+    target_compile_definitions(di2_controller_search_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX
+        _CRT_SECURE_NO_WARNINGS LITERALCRAB_VERSION="${PROJECT_VERSION}")
+    target_compile_options(di2_controller_search_tests PRIVATE /W4 /utf-8 /permissive-)
+    target_link_libraries(di2_controller_search_tests PRIVATE user32)
+    add_test(NAME di2_controller_search COMMAND di2_controller_search_tests)
 
     add_executable(di2_footsteps_tests tests/footsteps.cpp src/common.cpp)
     target_include_directories(di2_footsteps_tests PRIVATE src)

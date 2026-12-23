@@ -9,6 +9,15 @@ struct GameProfile {
     static constexpr std::uint32_t timeDateStamp = 0x58544921;
     static constexpr std::uint32_t sizeOfImage = 0x0184D000;
 
+    // Input driver setup: DirectInput8Create, its result test and the EnumDevices call it guards.
+    // The branch at controllerBranchRva skips the call when DirectInput could not be created.
+    static constexpr std::uint32_t controllerSearchRva = 0xA3E2A;
+    static constexpr std::uint32_t controllerBranchRva = 0xA3E37;
+    static constexpr std::uint32_t controllerCallbackOperandRva = 0xA3E44;
+    static constexpr std::uint32_t controllerCallbackRva = 0xA27C0;
+    static constexpr const char* controllerSearchPattern =
+        "68 00 08 00 00 52 E8 ?? ?? ?? ?? 85 C0 75 14 8B 03 8B 08 8B 51 10 6A 01 56 68 ?? ?? ?? ?? 6A 04 50 FF D2 33 ED";
+
     // Resolution whitelist walker. One display caller appends a mode when this returns true.
     static constexpr std::uint32_t supportedRva = 0xA56C0;
     static constexpr std::uint32_t supportedCaller = 0x2597A;

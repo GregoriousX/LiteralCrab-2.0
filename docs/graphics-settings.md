@@ -167,6 +167,17 @@ ReturnDelay=default
 
 `default` keeps each camera's native timing. A number sets the wait after rotating the view, in seconds, for every camera: `0` returns immediately, `5` waits five seconds, up to `3600`.
 
+## Slow start with some USB devices
+
+```ini
+[Startup]
+SkipEmptyControllerSearch=0
+```
+
+If the window stays black for ten seconds or more at every start, try `1`. The game asks Windows for older DirectInput controllers once at startup. Windows then asks every USB input device for its name, and a headset, sound card or keyboard that does not answer can hold this up for several seconds. On one test PC the same request took 10.1 seconds and found nothing.
+
+With `1`, the mod first looks at the device types Windows already knows. Without a DirectInput gamepad, joystick or wheel among them, the search is left out. With one attached, the game searches as usual. Xbox-compatible controllers are read through XInput and work either way. The option has not been tested in the game yet, so it is off by default.
+
 ## World loading
 
 ```ini

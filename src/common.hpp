@@ -31,6 +31,8 @@ struct Config {
     float gamma = 0.5f;
     bool skipIntro = false;
     bool shortHostTimeout = true;
+    // Leaves out the DirectInput controller search when no such controller is attached.
+    bool skipEmptyControllerSearch = false;
     // Reads archives used in earlier sessions into the Windows file cache.
     bool preloadArchives = true;
     // Negative leaves each camera's own return delay.

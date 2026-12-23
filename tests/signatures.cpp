@@ -102,6 +102,11 @@ int main() {
         sections[index] = {read32(file, offset + 12), read32(file, offset + 8), read32(file, offset + 20), read32(file, offset + 16)};
     }
     expectPattern(file, sections, GameProfile::supportedRva, GameProfile::supportedPattern, "resolution whitelist");
+    expectPattern(file, sections, GameProfile::controllerSearchRva, GameProfile::controllerSearchPattern, "DirectInput controller search");
+    check(read32(file, fileOffset(sections, GameProfile::controllerCallbackOperandRva)) == imageBase + GameProfile::controllerCallbackRva,
+        "controller search callback");
+    check(GameProfile::controllerBranchRva + 2 + file[fileOffset(sections, GameProfile::controllerBranchRva + 1)] ==
+        GameProfile::controllerSearchRva + 35, "failed DirectInput branch lands after the search");
     expectPattern(file, sections, ToyBoxProfile::slotFormatter, ToyBoxProfile::slotFormatterPattern,
         "DI2 world-slot zero maps to letter A");
     expectPattern(file, sections, ToyBoxProfile::setLimit, ToyBoxProfile::setLimitPattern, "DI2 CSaveGame TotalSets ToyBox branch");
