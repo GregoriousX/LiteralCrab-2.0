@@ -8,6 +8,7 @@
 #include "character_tool_profile.hpp"
 #include "character_particle_profile.hpp"
 #include "character_combat_trace_profile.hpp"
+#include "characters/text_lookup_profile.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -284,6 +285,11 @@ int main() {
     expectCall(file, sections, 0x1F2E2, AssetProfile::allocate, "DI2 buffer allocator call");
     expectCall(file, sections, 0x1F896, AssetProfile::loadAlloc, "DI2 archive request to allocating load");
     expectCall(file, sections, 0x1F7E0, AssetProfile::load, "DI2 archive request to load");
+    using crabe::di2::TextLookupProfile;
+    expectPattern(file, sections, TextLookupProfile::lookup, TextLookupProfile::pattern, "text lookup");
+    expectPattern(file, sections, TextLookupProfile::lookupEnd, TextLookupProfile::endPattern, "text lookup cleans three stack arguments");
+    for (const auto caller : TextLookupProfile::callers)
+        expectCall(file, sections, caller, TextLookupProfile::lookup, "text lookup caller");
     using crabe::di2::CharacterProfile;
     for (const auto& pattern : crabe::di2::CharacterCombatTraceProfile::patterns)
         expectPattern(file,sections,pattern.rva,pattern.bytes,"DI2 passive combat ABI");

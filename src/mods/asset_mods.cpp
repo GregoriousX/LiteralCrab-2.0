@@ -201,6 +201,9 @@ const AssetMember* AssetIndex::member(std::string_view name) const noexcept {
 }
 
 bool AssetIndex::read(const AssetMember& item, std::string& data) const noexcept {
+    if (item.generated) {
+        try { data = *item.generated; return true; } catch (...) { return false; }
+    }
     if (!item.package) {
         if (!readFile(item.file, data)) return false;
     } else try {

@@ -22,7 +22,21 @@ set(MINHOOK
     src/minhook/trampoline.c
     src/minhook/hde/hde32.c
 )
+# Custom characters: everything but the native hook, also built into its test.
+set(CUSTOM_CHARACTERS
+    src/characters/lua_data.cpp
+    src/characters/scene_format.cpp
+    src/characters/portrait_texture.cpp
+    src/characters/native_catalog.cpp
+    src/characters/figure_registry.cpp
+    src/characters/character_assets.cpp
+    src/characters/character_model.cpp
+    src/characters/character_builder.cpp
+    src/characters/character_mods.cpp
+)
 add_library(LiteralCrab SHARED
+    src/characters/custom_characters.cpp
+    ${CUSTOM_CHARACTERS}
     src/car_reactions.cpp
     src/footsteps.cpp
     src/mods.cpp
@@ -162,6 +176,17 @@ if(LITERALCRAB_DI2_TESTS)
         target_compile_options(di2_city_view_tests PRIVATE /W4 /utf-8 /permissive-)
         target_link_libraries(di2_city_view_tests PRIVATE lua51_reference)
         add_test(NAME di2_city_view COMMAND di2_city_view_tests)
+        add_executable(di2_custom_characters_tests tests/custom_characters.cpp ${CUSTOM_CHARACTERS}
+            src/character_freedom_data.cpp src/mods/mod_index.cpp src/mods/asset_mods.cpp src/mods/lua_mods.cpp
+            src/mods/zip.cpp src/third_party/puff/puff.c)
+        target_include_directories(di2_custom_characters_tests PRIVATE src)
+        target_compile_definitions(di2_custom_characters_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+            LITERALCRAB_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}" LITERALCRAB_TEST_ROOT="${CMAKE_CURRENT_BINARY_DIR}/test-data")
+        target_compile_options(di2_custom_characters_tests PRIVATE /W4 /utf-8 /permissive-)
+        target_link_libraries(di2_custom_characters_tests PRIVATE lua51_reference)
+        add_test(NAME di2_custom_characters COMMAND di2_custom_characters_tests)
+        # Tests of mods that are not part of the repository.
+        include(tests/local.cmake OPTIONAL)
         add_executable(di2_character_customization_tests tests/character_customization.cpp
             src/character_freedom_data.cpp src/mods/mod_index.cpp src/mods/lua_mods.cpp
             src/mods/zip.cpp src/third_party/puff/puff.c)

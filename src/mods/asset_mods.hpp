@@ -26,6 +26,7 @@ struct AssetMember {
     std::shared_ptr<const zip::Archive> package;
     std::size_t entry{};
     std::uint16_t mod{};
+    std::shared_ptr<const std::string> generated{};  // Prepared at startup; wins over file and package.
 };
 
 class AssetIndex {

@@ -14,6 +14,9 @@
 #include "toybox_share.hpp"
 #include "character_freedom.hpp"
 #include "character_freedom_data.hpp"
+#include "character_profile.hpp"
+#include "characters/character_mods.hpp"
+#include "characters/custom_characters.hpp"
 #include "mods/file_redirect.hpp"
 #include "mods/lua_mods.hpp"
 #include "minhook/MinHook.h"
@@ -64,14 +67,19 @@ bool installMods(HMODULE host) {
         wchar_t executable[32768]{};
         const auto length = GetModuleFileNameW(host, executable, 32768);
         const wchar_t* slash = length && length < 32768 ? wcsrchr(executable, L'\\') : nullptr;
+        std::vector<CustomFigure> figures;
         if (!index.mods.empty() && slash) {
-            auto assets = mods::AssetIndex::build(std::wstring(executable, static_cast<std::size_t>(slash - executable)) + L"\\assets", root + L"\\.cache", index.mods, messages);
+            const auto gameAssets = std::wstring(executable, static_cast<std::size_t>(slash - executable)) + L"\\assets";
+            auto assets = mods::AssetIndex::build(gameAssets, root + L"\\.cache", index.mods, messages);
+            figures = prepareCustomCharacterMods(host, index, assets, gameAssets, config().charactersInAnyPlayset, messages);
             const auto redirects = assets.redirects.size(), members = assets.members.size();
             if (!assets.empty()) {
                 if (!mods::installFileRedirect(std::move(assets), &log, config().modTrace))
                     log("Mods: disk redirects unavailable; original disk files retained.");
-                if (members && !installAssetLoader(host, &mods::readAssetMember, config().modTrace))
+                if (members && !installAssetLoader(host, &mods::readAssetMember, config().modTrace)) {
                     log("Mods: archive members unavailable; original archive files retained.");
+                    figures.clear();  // Their files could not be served.
+                }
                 log("Mods: indexed %zu disk redirect(s) and %zu archive member(s).", redirects, members);
             }
         }
@@ -101,6 +109,7 @@ bool installMods(HMODULE host) {
             index.addBuiltinPatch({"presentation/gameload.lua", "presentation/gamesaveloadugcbase.lua"}, "toybox_share_catalogue",
                 std::string(toyBoxShareCataloguePatch), "{}");
         }
+        installCustomCharacters(host, index, figures);
         if (characterFreedomActive()) {
             addCharacterFreedomPatches(index);
             addVisitorAudio(index);
@@ -142,6 +151,10 @@ bool installMods(HMODULE host) {
         if (toyBoxShareActive()) {
             bindToyBoxCatalogue(api);
             api.adapters.push_back({"ToyBoxes",&toyBoxCatalogue});
+        }
+        if (!figures.empty()) {
+            bind(api.pushBoolean, base + CharacterProfile::pushBoolean);  // Checked before the figures were prepared.
+            addCustomCharacterAdapters(api);
         }
         if (characterFreedomActive()) addCharacterFreedomAdapters(api, base);
         const auto count = index.mods.size(), targets = index.targets.size() + index.contents.size();

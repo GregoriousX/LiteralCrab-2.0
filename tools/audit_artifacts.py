@@ -5,7 +5,7 @@ import re
 
 root = Path(__file__).resolve().parents[1]
 documents = [root / 'README.md'] + [root / 'docs' / name for name in (
-    'graphics-settings.md', 'character-freedom.md', 'modding.md',
+    'graphics-settings.md', 'character-freedom.md', 'modding.md', 'custom-characters.md',
     'toybox-limits.md', 'toyboxes.md')]
 for path in documents:
     text = path.read_text(encoding='utf-8')

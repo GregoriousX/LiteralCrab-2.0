@@ -60,6 +60,10 @@ Asset mods mirror the game's `assets` tree. For an archive member, use the archi
 
 ZIP packages support Store and Deflate, with CRC validation. Encryption, split archives and ZIP64 are unsupported. A whole replacement archive can also be supplied below `assets/`; its members are indexed individually. ZIPs package assets; Lua patch/override source remains loose beside `mod.ini`. Distribute your own changes without bundled game files or extracted game scripts.
 
+### Custom characters
+
+A `[Character]` section in `mod.ini` adds a playable character of the mod's own, with its own figure, model, tools and skills. See [Custom characters](custom-characters.md).
+
 ## Polski
 
 Loader DI2 zachowuje format `mod.ini` i `user.ini` z LiteralCraba DI1. Obsługuje podmianę źródła Lua, łatki, luźne assety i paczki ZIP z drzewem `assets/`. Wersja 0.5.0 przeszła testy automatyczne i sprawdzenie sygnatur EXE; działanie modów w rozgrywce DI2 wymaga jeszcze weryfikacji.
@@ -77,3 +81,5 @@ Nazwy chunków ignorują wielkość liter, początkowe `@`/`=` i kierunek separa
 Przy `[Gameplay] CharactersInAnyPlayset=1` i zainstalowanej części natywnej łatki mogą wołać `RegisterPlaysetAvatars` oraz `IsRegisteredAvatar`. Pozostałe adaptery natywne DI1 i funkcje `[Engine]` nie są przeniesione; ich dostępność należy sprawdzać przez `LiteralCrab.has()`. Zgodność manifestu nie gwarantuje zgodności samego moda z DI2. Skrypty pracują w środowisku Lua gry i nie są izolowane.
 
 Assety odwzorowują drzewo `assets`. Członek `example.mtb` z `assets/ui/ui.zip` trafia do `assets/ui/example.mtb`; tekstury `.tbody` są wyszukiwane jako `textures/<nazwa>`. ZIP-y używają Store lub Deflate, z kontrolą CRC; szyfrowanie, archiwa dzielone i ZIP64 nie są obsługiwane. ZIP-y pakują assety, a źródła łatek Lua pozostają luźnymi plikami. Archiwa gry nie są przebudowywane. Odczyty plików dyskowych są przekierowywane, zapis pozostaje oryginalny. Obsługa innych ścieżek odczytu i streamingu nie została potwierdzona. Nie dołączaj plików gry do dystrybucji moda.
+
+Sekcja `[Character]` w `mod.ini` dodaje własną grywalną postać z osobną figurką, modelem, narzędziami i umiejętnościami. Opis: [Własne postacie](custom-characters.md#polski).

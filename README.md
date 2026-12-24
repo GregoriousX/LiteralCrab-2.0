@@ -28,6 +28,7 @@ Gameplay options are off by default. Character freedom is still in development: 
 
 ### Mods
 
+- Add playable characters of your own to My Collection, made from a character the game already has or from your own model. New, and not yet tested in the game.
 - Replace or patch Lua scripts using the same manifest conventions as LiteralCrab for DI1.
 - Load loose replacement assets or ordinary ZIP packages.
 - Install mods without rebuilding the game's archives.
@@ -79,6 +80,7 @@ Character freedom requires `[Mods] Enabled=1`. Toy Box Share and limit scaling w
 | [Toy Box Share](docs/toyboxes.md) | Local packages, DI1 imports and optional servers. |
 | [Toy Box limits](docs/toybox-limits.md) | Editor threshold scaling. |
 | [Modding](docs/modding.md) | Installing and creating script and asset mods. |
+| [Custom characters](docs/custom-characters.md) | Adding your own playable characters: settings, tools, skills, pictures and models. |
 
 ## Compatibility and troubleshooting
 
