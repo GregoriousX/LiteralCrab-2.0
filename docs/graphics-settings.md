@@ -176,7 +176,7 @@ SkipEmptyControllerSearch=0
 
 If the window stays black for ten seconds or more at every start, try `1`. The game asks Windows for older DirectInput controllers once at startup. Windows then asks every USB input device for its name, and a headset, sound card or keyboard that does not answer can hold this up for several seconds. On one test PC the same request took 10.1 seconds and found nothing.
 
-With `1`, the mod first looks at the device types Windows already knows. Without a DirectInput gamepad, joystick or wheel among them, the search is left out. With one attached, the game searches as usual. Xbox-compatible controllers are read through XInput and work either way. The option has not been tested in the game yet, so it is off by default.
+With `1`, the mod first looks at the device types Windows already knows. Without a DirectInput gamepad, joystick or wheel among them, the search is left out. With one attached, the game searches as usual. Xbox-compatible controllers are read through XInput and work either way. On the same PC the first frame then appeared 3.9 seconds after launch instead of 14.0, and keyboard, mouse and an Xbox-compatible controller worked. The option is off by default. No test with a DirectInput controller attached has been made.
 
 ## World loading
 
