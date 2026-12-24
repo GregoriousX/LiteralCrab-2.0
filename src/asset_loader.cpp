@@ -44,7 +44,6 @@ namespace {
         *reinterpret_cast<void**>(fields + statusData) = data;
         *reinterpret_cast<unsigned*>(fields + statusBytes) = bytes;
         *reinterpret_cast<unsigned*>(fields + statusError) = 0;
-        signal(status);
     }
 
     // SEH-guarded halves: locals stay trivially destructible.
@@ -55,10 +54,13 @@ namespace {
             const auto count = static_cast<unsigned>(available < size ? available : size);
             std::memcpy(dest, data.data() + (offset <= data.size() ? offset : data.size()), count);
             complete(status, dest, count);
-            return true;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
         }
+        // Outside the guard: the waiting thread may retire the request as soon as it is signalled,
+        // so a failure in here must never send that request to the original loader again.
+        signal(status);
+        return true;
     }
     bool serveAlloc(const std::string& data, void** out, unsigned extra, bool flag, void* heap, void* status) noexcept {
         if (!out || !status || data.size() > UINT_MAX || extra > UINT_MAX - data.size()) return false;
@@ -70,10 +72,11 @@ namespace {
             if (extra) std::memset(static_cast<char*>(buffer) + size, 0, extra);
             *out = buffer;
             complete(status, buffer, size + extra);
-            return true;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
         }
+        signal(status);
+        return true;
     }
 
     bool provide(const char* name, std::string& data) {
@@ -85,22 +88,34 @@ namespace {
         }
     }
 
+    // The file name belongs to the request, which may be gone once it is completed.
+    struct NameCopy {
+        char text[260]{};
+        explicit NameCopy(const char* name) { if (trace && name) strncpy_s(text, name, _TRUNCATE); }
+    };
+
     bool __cdecl hookLoad(const char* name, void* dest, unsigned size, unsigned offset, void* status) {
         std::string data;
-        if (provide(name, data) && serveLoad(data, dest, size, offset, status)) {
-            served.fetch_add(1, std::memory_order_relaxed);
-            note("load", name, true);
-            return true;
+        if (provide(name, data)) {
+            const NameCopy copy(name);
+            if (serveLoad(data, dest, size, offset, status)) {
+                served.fetch_add(1, std::memory_order_relaxed);
+                note("load", copy.text, true);
+                return true;
+            }
         }
         note("load", name, false);
         return originalLoad(name, dest, size, offset, status);
     }
     bool __cdecl hookLoadAndAlloc(const char* name, void** out, unsigned extra, bool flag, void* heap, void* status) {
         std::string data;
-        if (provide(name, data) && serveAlloc(data, out, extra, flag, heap, status)) {
-            served.fetch_add(1, std::memory_order_relaxed);
-            note("load+alloc", name, true);
-            return true;
+        if (provide(name, data)) {
+            const NameCopy copy(name);
+            if (serveAlloc(data, out, extra, flag, heap, status)) {
+                served.fetch_add(1, std::memory_order_relaxed);
+                note("load+alloc", copy.text, true);
+                return true;
+            }
         }
         note("load+alloc", name, false);
         return originalLoadAndAlloc(name, out, extra, flag, heap, status);
