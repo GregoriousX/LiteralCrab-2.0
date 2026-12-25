@@ -322,9 +322,11 @@ Index Index::load(const std::wstring& modsRoot, std::vector<std::string>& messag
                 if (value != L"0" && value != L"1") throw std::runtime_error("[Engine] values must be 0 or 1: " + utf8(feature));
                 if (std::wcstol(value.c_str(), nullptr, 10)) engine.push_back(utf8(feature));
             }
+            wchar_t figure[2]{};  // The section itself is read and checked by the host.
+            const bool character = GetPrivateProfileStringW(L"Character", L"Name", L"", figure, 2, manifest.c_str()) != 0;
             if (index.scripts.size() + pending.size() > maxScripts) throw std::runtime_error("more than 4096 scripts");
             // Commit only after the whole mod validated. A mod without scripts may still bring assets.
-            index.mods.push_back({folderName, utf8(name), folder, pending.size(), std::move(engine)});
+            index.mods.push_back({folderName, utf8(name), folder, pending.size(), std::move(engine), character});
             for (auto& item : pending) {
                 auto& list = item.content ? index.contents : index.targets;
                 // Names and markers live in separate namespaces; '\x01' never occurs in either.

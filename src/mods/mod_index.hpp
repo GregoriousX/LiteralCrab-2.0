@@ -43,6 +43,7 @@ struct Mod {
     // Engine features the mod asks the host to enable ([Engine] <Feature>=1). The host decides
     // which names it knows; nothing is enabled for a feature no installed mod requests.
     std::vector<std::string> engine;
+    bool character{};         // Has a [Character] section, so it needs neither scripts nor assets.
 };
 
 class Index {

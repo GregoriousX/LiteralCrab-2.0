@@ -336,7 +336,7 @@ AssetIndex AssetIndex::build(const std::wstring& gameAssets, const std::wstring&
     std::sort(index.members.begin(), index.members.end(), [](const AssetMember& a, const AssetMember& b) { return a.name < b.name; });
     for (std::size_t modIndex = 0; modIndex < mods.size(); ++modIndex)
         if (counts[modIndex]) messages.push_back("Mod " + mods[modIndex].folder + ": " + std::to_string(counts[modIndex]) + " asset file(s).");
-        else if (!mods[modIndex].scripts) messages.push_back("Mod " + mods[modIndex].folder + ": no scripts or usable asset files found.");
+        else if (!mods[modIndex].scripts && !mods[modIndex].character) messages.push_back("Mod " + mods[modIndex].folder + ": no scripts or usable asset files found.");
     return index;
 }
 }

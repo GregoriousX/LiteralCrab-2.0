@@ -8,7 +8,7 @@ A mod can add a playable character of its own to My Collection. It gets its own 
 
 Everything is described in `mod.ini`. LiteralCrab reads the installed game at startup and fills in the rest, so the smallest character needs two settings.
 
-> **Status.** The loader's work is covered by automatic tests against the installed game's own files. No custom character has been played in the game yet. Custom figures use numbers the save file has not seen before, so **back up your save folder before the first test**.
+> **Status.** The loader's work is covered by automatic tests against the installed game's own files. The first character made this way, the Zurg example, has been played in the game and works. Most details have not been checked one by one, see [Limits](#limits). Custom figures use numbers the save file has not seen before, so **back up your save folder before the first test**.
 
 **Contents:** [Quick start](#quick-start) · [What is prepared automatically](#what-is-prepared-automatically) · [Examples](#examples) · [Character settings](#character-settings) · [Gameplay settings](#gameplay-settings) · [Stats and texts](#stats-and-texts) · [ToolData](#tooldata) · [SkillData](#skilldata) · [DNA changes](#dna-changes) · [Pictures](#pictures) · [Private files](#private-files) · [Characters that are not in the game](#characters-that-are-not-in-the-game) · [Play sets](#play-sets) · [Log messages](#log-messages) · [Limits](#limits)
 
@@ -445,7 +445,7 @@ Other messages:
 
 ### Limits
 
-- **Not tested in the game yet:** everything beyond the automatic tests. That includes spawning, fighting, death and revival, saved levels, and removing the mod from a save that used the character. Keep the backup of your saves.
+- **Not confirmed in the game yet:** special moves, death and revival, saved levels, story play sets, sources other than Zurg, and removing the mod from a save that used the character. Keep the backup of your saves.
 - Test a new character in this order: picture and name in My Collection, spawning in a Toy Box, moving, attack and special move, skill tree, death and revival, vehicles, then a play set, and a restart to see whether the level is kept.
 - At most 64 custom characters at a time. Each adds about 0.15 seconds to the start, and leaving out `Template` adds about half a second once.
 - Changes that other mods make with Lua patches are not visible while a character is prepared. Replaced asset files are.
@@ -460,7 +460,7 @@ Mod może dodać do kolekcji własną grywalną postać z osobną figurką, mode
 
 Wszystko opisuje `mod.ini`. LiteralCrab czyta przy starcie dane zainstalowanej gry i uzupełnia resztę.
 
-> **Stan.** Przygotowanie postaci sprawdzają testy automatyczne na plikach zainstalowanej gry. Żadna własna postać nie była jeszcze sprawdzona w samej grze. Własne figurki mają numery, których zapis gry wcześniej nie znał, więc **przed pierwszą próbą zrób kopię folderu z zapisami**.
+> **Stan.** Przygotowanie postaci sprawdzają testy automatyczne na plikach zainstalowanej gry. Pierwsza taka postać, Zurg z przykładu, działa w grze, ale większości szczegółów nie sprawdzono osobno. Własne figurki mają numery, których zapis gry wcześniej nie znał, więc **przed pierwszą próbą zrób kopię folderu z zapisami**.
 
 ### Szybki start
 
@@ -543,7 +543,7 @@ W Toy Boksie działa każda własna postać. W zestawach fabularnych najlepiej w
 
 ### Ograniczenia
 
-- W samej grze nie sprawdzono jeszcze pojawiania się, walki, śmierci i odradzania, zapisu poziomu ani usunięcia moda z zapisu, w którym postać była używana. Zachowaj kopię zapisów.
+- W samej grze nie potwierdzono jeszcze ruchów specjalnych, śmierci i odradzania, zapisu poziomu, zestawów fabularnych, postaci innych niż Zurg ani usunięcia moda z zapisu, w którym postać była używana. Zachowaj kopię zapisów.
 - Kolejność próby: obrazek i nazwa w kolekcji, pojawienie się w Toy Boksie, ruch, atak i ruch specjalny, drzewko umiejętności, śmierć i odrodzenie, pojazdy, zestaw fabularny, a na końcu ponowne uruchomienie gry.
 - Limit to 64 własne postacie. Każda wydłuża start o około 0,15 sekundy.
 - Własne figurki nie liczą się w galerii kolekcji.
