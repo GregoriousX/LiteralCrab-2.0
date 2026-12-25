@@ -22,6 +22,8 @@ ini.read(root / 'LiteralCrab.ini', encoding='utf-8')
 assert ini['Camera']['ReturnDelay'] == 'default'
 assert ini['Controller']['SwapXY'] == '0'
 assert ini['Gameplay']['CharactersInAnyPlayset'] == '0'
+assert ini['Gameplay']['UnlockSkillsKey'] == 'off'
+assert ini['Startup']['SkipEmptyControllerSearch'] == '1'
 assert ini['ToyBoxes']['Enabled'] == '0' and ini['ToyBoxes']['Servers'] == ''
 assert ini['ToyBox']['LimitScale'] == '1'
 assert 'Lucas Lhomme' in documents[0].read_text(encoding='utf-8')

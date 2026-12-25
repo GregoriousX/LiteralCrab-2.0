@@ -22,13 +22,14 @@ Built on the work of [CrabeLoader](https://github.com/LucasLhomme/CrabeLoader) a
 - **Toy Box Share:** browse local Toy Box packages from the Toy Box submenu, without a Disney account. Optional server downloads are also supported.
 - **DI1 Toy Box imports:** compatible older packages use DI2's native save migration. Individual worlds and toys may behave differently.
 - **Higher Toy Box limits:** optionally increase the editor's meter thresholds.
+- **Skill unlock key:** optionally choose a key that gives the current character level 20 and every skill.
 - Skip startup logos and swap the X/Y buttons of Xbox-compatible controllers.
 
 Gameplay options are off by default. Character freedom is still in development: civilian hit reactions across playsets remain under investigation, and not every character ability has been tested. Server downloads and imported-world gameplay are experimental.
 
 ### Mods
 
-- Add playable characters of your own to My Collection, made from a character the game already has or from your own model. New, and not yet tested in the game.
+- Add playable characters of your own to My Collection, made from a character the game already has or from your own model. New: a first character works in the game, but many details are untested.
 - Replace or patch Lua scripts using the same manifest conventions as LiteralCrab for DI1.
 - Load loose replacement assets or ordinary ZIP packages.
 - Install mods without rebuilding the game's archives.
@@ -69,6 +70,8 @@ Enabled=1
 [ToyBox]
 LimitScale=2
 ```
+
+`[Gameplay] UnlockSkillsKey=F5` sets a key that makes the character you are playing level 20 and unlocks its whole skill tree. Use `F1` to `F12`, a letter or a digit from 1 to 9. The default is `off`. The game saves the result at once and there is no undo, so back up your saves first. Skill resets stay available.
 
 Character freedom requires `[Mods] Enabled=1`. Toy Box Share and limit scaling work independently of folder mod loading. A larger Toy Box can use more memory and reduce performance.
 

@@ -32,7 +32,7 @@ struct Config {
     bool skipIntro = false;
     bool shortHostTimeout = true;
     // Leaves out the DirectInput controller search when no such controller is attached.
-    bool skipEmptyControllerSearch = false;
+    bool skipEmptyControllerSearch = true;
     // Reads archives used in earlier sessions into the Windows file cache.
     bool preloadArchives = true;
     // Negative leaves each camera's own return delay.
@@ -57,6 +57,8 @@ struct Config {
     bool charactersInAnyPlayset = false;
     // Opt-in spawn, combat and exception diagnostics for character freedom.
     bool traceCharacterFreedom = false;
+    // A key that unlocks every skill of the current character. "off", "0" or empty: none.
+    std::wstring unlockSkillsKey;
     std::wstring toyBoxServers;
     unsigned toyBoxMaximum = 5000;
     unsigned toyBoxServerPackageMB = 32, toyBoxServerMirrorMB = 1024;

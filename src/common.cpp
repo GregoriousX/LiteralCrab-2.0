@@ -128,7 +128,7 @@ void openLogAndConfig(HMODULE module) {
         log("Video Gamma %.3f requested (0.5 is the normal picture, higher is brighter).", settings.gamma);
     settings.skipIntro = GetPrivateProfileIntW(L"Startup", L"SkipIntro", 0, iniPath) != 0;
     settings.shortHostTimeout = GetPrivateProfileIntW(L"Startup", L"ShortHostTimeout", 1, iniPath) != 0;
-    settings.skipEmptyControllerSearch = GetPrivateProfileIntW(L"Startup", L"SkipEmptyControllerSearch", 0, iniPath) != 0;
+    settings.skipEmptyControllerSearch = GetPrivateProfileIntW(L"Startup", L"SkipEmptyControllerSearch", 1, iniPath) != 0;
     settings.preloadArchives = GetPrivateProfileIntW(L"Startup", L"PreloadArchives", 1, iniPath) != 0;
     wchar_t delayText[32]{};
     GetPrivateProfileStringW(L"Camera", L"ReturnDelay", L"default", delayText, 32, iniPath);
@@ -176,6 +176,9 @@ void openLogAndConfig(HMODULE module) {
     settings.toyBoxServerMirrorMB = bounded(L"ServerMirrorMB", 1024, 16, 65536);
     settings.charactersInAnyPlayset = GetPrivateProfileIntW(L"Gameplay", L"CharactersInAnyPlayset", 0, iniPath) != 0;
     settings.traceCharacterFreedom = GetPrivateProfileIntW(L"Gameplay", L"TraceCharacterFreedom", 0, iniPath) != 0;
+    wchar_t skillKey[16]{};
+    GetPrivateProfileStringW(L"Gameplay", L"UnlockSkillsKey", L"", skillKey, 16, iniPath);
+    settings.unlockSkillsKey = skillKey;
 }
 const Config& config() noexcept { return settings; }
 void notePresent() noexcept { presented.fetch_add(1, std::memory_order_relaxed); }

@@ -11,6 +11,7 @@
 #include "preload.hpp"
 #include "message_budget.hpp"
 #include "mods.hpp"
+#include "skill_unlock.hpp"
 #include "toybox_share.hpp"
 #include "engine_profile.hpp"
 #include "minhook/MinHook.h"
@@ -82,6 +83,7 @@ namespace {
         crabe::di2::installSleeplessWindow(host);
         crabe::di2::installToyBoxShare(host, crabe::di2::config());
         crabe::di2::installMods(host);
+        crabe::di2::installSkillUnlock(host, crabe::di2::config().unlockSkillsKey);
         crabe::di2::log("READY: DI2 display hooks installed before engine startup.");
         crabe::di2::flushLog();
     }
