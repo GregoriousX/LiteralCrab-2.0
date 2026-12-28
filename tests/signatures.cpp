@@ -8,6 +8,7 @@
 #include "character_tool_profile.hpp"
 #include "character_particle_profile.hpp"
 #include "character_combat_trace_profile.hpp"
+#include "custom_audio_profile.hpp"
 #include "characters/text_lookup_profile.hpp"
 #include <cstdint>
 #include <cstdio>
@@ -316,6 +317,12 @@ int main() {
     expectPattern(file, sections, CharacterProfile::actorFlagSet, CharacterProfile::actorFlagPattern, "actor-list loaded-all store");
     expectPattern(file, sections, CharacterProfile::dataMapFlagSet, CharacterProfile::dataMapFlagPattern, "dependency-map loaded-all store");
     expectPattern(file, sections, CharacterProfile::sessionFlag, CharacterProfile::sessionFlagPattern, "play session valid store");
+    expectPattern(file, sections, CharacterProfile::skuCallSite, CharacterProfile::skuCallPattern, "Toy Box Game SKU admission call site");
+    expectPattern(file, sections, CharacterProfile::isValidSku, CharacterProfile::isValidSkuPrologue, "IsValidSKU prologue");
+    expectPattern(file, sections, CharacterProfile::isValidSkuReturnA, CharacterProfile::ret8, "IsValidSKU first return cleans two stack arguments");
+    expectPattern(file, sections, CharacterProfile::isValidSkuReturnB, CharacterProfile::ret8, "IsValidSKU second return cleans two stack arguments");
+    expectCall(file, sections, CharacterProfile::skuCall, CharacterProfile::isValidSku, "Toy Box Game branch calls IsValidSKU");
+    expectCall(file, sections, CharacterProfile::powerDiscSkuCall, CharacterProfile::isValidSku, "Power Disc SKU check keeps IsValidSKU");
     expectPattern(file, sections, CharacterProfile::emptyPlayset, CharacterProfile::emptyPlaysetPattern, "empty avatar playset rejection");
     expectPattern(file, sections, CharacterProfile::sendAllMessages, CharacterProfile::sendAllPattern, "creation diagnostic message dispatcher");
     expectPattern(file, sections, CharacterProfile::sendAllReturn, CharacterProfile::ret0C, "message dispatcher cleans three stack arguments");
@@ -347,6 +354,11 @@ int main() {
         check(read32(file, fileOffset(sections, rva)) == imageBase + target, name);
     };
     absolute(CharacterProfile::isMatchingPlaysets + 9, CharacterProfile::matchScope, "playset matcher scope");
+    absolute(CharacterProfile::isValidSku + 9, CharacterProfile::isValidSkuScope, "IsValidSKU scope");
+    check(file[fileOffset(sections, CharacterProfile::skirmishPush)] == 0x68, "skirmish key push");
+    absolute(CharacterProfile::skirmishPush + 1, CharacterProfile::skirmishString, "skirmish key name");
+    check(std::strcmp(reinterpret_cast<const char*>(file.data() + fileOffset(sections, CharacterProfile::skirmishString)), "MetaGame_Skirmish") == 0,
+        "skirmish key string");
     absolute(CharacterProfile::creationKey + 9, CharacterProfile::creationScope, "avatar creation scope");
     absolute(CharacterProfile::zoneManagerInsn + 2, CharacterProfile::zoneManagerGlobal, "zone manager global");
     absolute(CharacterProfile::suffixPush, CharacterProfile::suffixString, "avatar suffix name");
@@ -360,5 +372,36 @@ int main() {
     for (std::size_t offset = 0; offset + sizeof(loadAll) <= file.size(); ++offset)
         if (!std::memcmp(file.data() + offset, loadAll, sizeof(loadAll))) ++loadAllHits;
     check(loadAllHits == 2, "load-all gate occurs only at the two loaders");
+    using crabe::di2::CustomAudioProfile;
+    expectPattern(file, sections, CustomAudioProfile::enoughReserve, CustomAudioProfile::enoughReservePrologue, "audio EnoughReserve prologue");
+    check(file[fileOffset(sections, CustomAudioProfile::fevExtPush)] == 0x68, "EnoughReserve .fev push");
+    absolute(CustomAudioProfile::fevExtPush + 1, CustomAudioProfile::fevExt, "EnoughReserve .fev string");
+    check(std::strcmp(reinterpret_cast<const char*>(file.data() + fileOffset(sections, CustomAudioProfile::fevExt)), ".fev") == 0, "EnoughReserve .fev literal");
+    check(file[fileOffset(sections, CustomAudioProfile::fsbExtPush)] == 0x68, "EnoughReserve .fsb push");
+    absolute(CustomAudioProfile::fsbExtPush + 1, CustomAudioProfile::fsbExt, "EnoughReserve .fsb string");
+    check(std::strcmp(reinterpret_cast<const char*>(file.data() + fileOffset(sections, CustomAudioProfile::fsbExt)), ".fsb") == 0, "EnoughReserve .fsb literal");
+    expectPattern(file, sections, CustomAudioProfile::groupMemCheck, CustomAudioProfile::groupMemPattern, "EnoughReserve gGroupMem table check");
+    absolute(CustomAudioProfile::groupMemCheck + 2, CustomAudioProfile::groupMemTable, "EnoughReserve gGroupMem null check operand");
+    absolute(CustomAudioProfile::groupMemCheck + 8, CustomAudioProfile::groupMemTable, "EnoughReserve gGroupMem iterator operand");
+    expectPattern(file, sections, CustomAudioProfile::bankMemCheck, CustomAudioProfile::bankMemPattern, "EnoughReserve gBankMem table check");
+    absolute(CustomAudioProfile::bankMemCheck + 2, CustomAudioProfile::bankMemTable, "EnoughReserve gBankMem null check operand");
+    absolute(CustomAudioProfile::bankMemCheck + 8, CustomAudioProfile::bankMemTable, "EnoughReserve gBankMem iterator operand");
+    expectPattern(file, sections, CustomAudioProfile::heapCheckFev, CustomAudioProfile::heapCheckFevPattern, "EnoughReserve .fev heap free check");
+    expectPattern(file, sections, CustomAudioProfile::heapCheckFsb, CustomAudioProfile::heapCheckFsbPattern, "EnoughReserve .fsb heap free check");
+    expectPattern(file, sections, CustomAudioProfile::notFoundReturn, CustomAudioProfile::notFoundPattern, "EnoughReserve NotFound return");
+    expectPattern(file, sections, CustomAudioProfile::totalFree, CustomAudioProfile::totalFreePattern, "Heap::TotalFree");
+    for (const auto site : CustomAudioProfile::totalFreeCalls)
+        expectCall(file, sections, site, CustomAudioProfile::totalFree, "EnoughReserve calls Heap::TotalFree");
+    for (const auto caller : CustomAudioProfile::enoughReserveCallers)
+        expectCall(file, sections, caller, CustomAudioProfile::enoughReserve, "audio loader calls EnoughReserve");
+    expectPattern(file, sections, CustomAudioProfile::startEngine, CustomAudioProfile::startEnginePrologue, "CarAudio::StartEngine prologue");
+    expectPattern(file, sections, CustomAudioProfile::startEngineTail, CustomAudioProfile::startEngineTailPattern, "CarAudio::StartEngine return");
+    expectCall(file, sections, CustomAudioProfile::startEngineCall, CustomAudioProfile::startEngine, "vehicle calls CarAudio::StartEngine");
+    expectPattern(file, sections, CustomAudioProfile::startEngineTailJump, CustomAudioProfile::startEngineTailJumpPattern, "vehicle tail-jumps to CarAudio::StartEngine");
+    {
+        const auto off = fileOffset(sections, CustomAudioProfile::startEngineTailJump);
+        const auto rel = static_cast<std::int32_t>(read32(file, off + 1));
+        check(CustomAudioProfile::startEngineTailJump + 5 + rel == CustomAudioProfile::startEngine, "CarAudio::StartEngine tail-jump target");
+    }
     std::printf("PASS: %d signature checks (%s)\n", checks, path);
 }

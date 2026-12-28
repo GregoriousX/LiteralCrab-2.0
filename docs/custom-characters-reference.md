@@ -160,7 +160,7 @@ Save `mod.ini` as plain ANSI text. For letters outside your Windows code page, s
 
 Most Crystal and costume versions work too, for example `AVG_Hulk_Grey` or `AV_BuzzInfinite`.
 
-**For cars only:** `AV_Holly` (the default), `AV_McQueen`, `AV_Mater`, `AV_Cars_Francesco`. A car keeps its own body, model, animations and handling. The template lends its skill tree, weapons, broken pieces and whatever else an unfinished car lacks. Tool settings are ignored, because cars have no tools.
+**For cars only:** `AV_Holly` (the default), `AV_McQueen`, `AV_Mater`, `AV_Cars_Francesco`. A car keeps its own body, model, animations and handling. The template lends its skill tree, weapons, broken pieces and whatever else an unfinished car lacks. When a custom car does not ship its own `<actor>_engine` sound event, it automatically falls back to its template's engine sound (including preloading `cars_mater_monster.fev` for `AV_Mater`), while custom engine events still take priority. Tool settings are ignored, because cars have no tools.
 
 ### Gameplay settings
 
@@ -173,10 +173,10 @@ Most Crystal and costume versions work too, for example `AVG_Hulk_Grey` or `AV_B
 | `InventoryExclude` | Tools to leave out. The empty tool of each group (`ITEM_NONE` and the like) must stay. |
 | `Tools` | Further tools to carry. |
 | `SkillTree` | A shipped figure, or the file name of a skill tree such as `IN1_TS_Buzz`. |
-| `Audio` | The sound bank to load, by its name in `assets/sound` without the extension. |
+| `Audio` | The sound bank to load, by its name in `assets/sound` without the extension, optionally with an FMOD group (`project:group`, for example `TB_Modes:BRV_Bears`). |
 | `AimOffset` | Three numbers from -10 to 10: where the camera moves while aiming. Many shipped figures use values near `-0.4,2,0`. |
 | `PreloadActors`, `PreloadIncludes` | Further actors or groups from the game's dependency lists. Each must exist in every world the character has rows for. |
-| `PreloadFiles` | Further files as `Kind\|path`, for example `Cho\|avatarspawn_deathfall`. Kinds: `DNA`, `Script`, `Entity`, `Cho`, `Audio`, `AnimTreeProject`, `BehaviorMap`, `MaterialBundle`, `FlashImg`, `AssetFile`. |
+| `PreloadFiles` | Further files as `Kind\|path`, for example `Cho\|avatarspawn_deathfall`, `Audio\|tb_modes:brv_bears`, `Audio\|in2_witch_brave.dlg` or `Audio\|witch_str.fsb`. Kinds: `DNA`, `Script`, `Entity`, `Cho`, `Audio`, `AnimTreeProject`, `BehaviorMap`, `MaterialBundle`, `FlashImg`, `AssetFile`. |
 
 Lists are separated by commas and hold up to 64 different entries. Preloads are only needed for things that your own scripts or DNA changes name. The files of all tools, animations and skills are found automatically.
 
@@ -345,6 +345,7 @@ Inside the folder, use the game's paths, and use the same paths in the manifest 
 - Broken pieces keep the original textures.
 - Every shader that an `.mtb` names must exist in this game. Models made for 1.0 often use others and are refused, because a missing shader could crash the game.
 - Paths in `.dnax` and `.sx` files are redirected. Other files are served unchanged.
+- Audio files under `sound/` (`.fev`, `.fsb`, `.dlg`, `.name`) are mounted at the engine's `assets/sound/` root so FMOD can open them. Custom `.fev` projects, groups and `.fsb` banks not listed in the executable's static audio memory tables (as well as shipped unlisted banks such as `trn_clu.fev`) load via the audio heap-reserve check. Keep `.fev`/`.fsb` filenames short (under 31 characters).
 
 ### Characters that are not in the game
 
@@ -515,7 +516,7 @@ Większy przykład to [Zurg](#examples) z ciałem i umiejętnościami Buzza, wi�
 - **Szablon** (`Template`) to figurka z gry, która użycza ciała, ruchów, narzędzi i umiejętności. Bez tego ustawienia loader wybiera figurkę z największą liczbą wspólnych animacji albo z najbliższym szkieletem.
 - **Ciało** (`Body`): postać, która już jest grywalna, zachowuje swoje. Każda inna dostaje ciało szablonu z własnym modelem, głosem, częściami i skalą.
 - **Model** (`Animations`, `AnimationTemplate`) dostaje brakujące animacje albo całą listę szablonu. Animacje nie są dopasowywane do proporcji, więc wybierz szablon o podobnej budowie.
-- **Narzędzia, umiejętności i dźwięki** są prywatnymi kopiami. Oryginalne postacie zachowują swoje.
+- **Narzędzia, umiejętności i dźwięki** są prywatnymi kopiami. Oryginalne postacie zachowują swoje. Pliki audio (`.fev`, `.fsb`, `.dlg`, `.name`) umieszczone w `sound/` wewnątrz `AssetDirectory` są udostępniane w korzeniu `assets/sound/`, a banki spoza statycznej tabeli pamięci gry (własne oraz nieujęte fabryczne, np. `trn_clu.fev`) ładują się z kontrolą wolnej pamięci sterty audio. Własne samochody bez własnego zdarzenia `<actor>_engine` automatycznie używają dźwięku silnika z szablonu (z preloadem `cars_mater_monster.fev` dla `AV_Mater`), z zachowaniem priorytetu dla własnych dźwięków silnika.
 - **Obrazki** w portalu, na ekranie odradzania i w HUD powstają z jednego pliku (`Icon`).
 
 Postać, która nie może działać, jest odrzucana w całości, a log podaje powód. Pozostałe mody działają dalej.
@@ -544,9 +545,9 @@ Postać, która nie może działać, jest odrzucana w całości, a log podaje po
 | `Item`, `Prop`, `JumpMode`, `Powerup`, `Ability`, `Ability2` | Narzędzie startowe danej grupy. |
 | `InventorySource` | Figurka albo zestaw, z którego postać bierze narzędzia, dźwięki i umiejętności. |
 | `InventoryExclude`, `Tools` | Narzędzia do pominięcia i do dodania. |
-| `SkillTree`, `Audio` | Inne drzewko umiejętności i inny bank dźwięków. |
+| `SkillTree`, `Audio` | Inne drzewko umiejętności i inny bank dźwięków (obsługuje też zapis `projekt:grupa`, np. `TB_Modes:BRV_Bears`). |
 | `AimOffset` | Trzy liczby: przesunięcie kamery przy celowaniu. |
-| `PreloadActors`, `PreloadIncludes`, `PreloadFiles` | Dodatkowe zależności. Zwykle zbędne. |
+| `PreloadActors`, `PreloadIncludes`, `PreloadFiles` | Dodatkowe zależności (`Audio\|...` obsługuje `.fev`, `projekt:grupa`, `.dlg` i `.fsb`). Zwykle zbędne. |
 
 `[Character.Stats]` ustawia wartości początkowe, na przykład `health=250` albo `runspeed=7.5`. `[Character.Text]` dodaje własne teksty z kluczami `LCR_...`.
 

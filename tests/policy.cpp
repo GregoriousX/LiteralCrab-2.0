@@ -4,6 +4,7 @@
 #undef near  // Windows SDK legacy pointer qualifier.
 #include "character_freedom_policy.hpp"
 #include "character_profile.hpp"
+#include "custom_audio.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <climits>
@@ -24,6 +25,12 @@ __declspec(naked) static bool __fastcall dirtyFalse(void*, void*, void*, void*, 
         ret 0Ch
     }
 }
+__declspec(naked) static bool __fastcall dirtyFalseSku(void*, void*, int, int*) {
+    __asm {
+        mov eax, 012345600h
+        ret 8
+    }
+}
 __declspec(naked) static const char* __fastcall zoneReceiver(void*, void*, const char*, int, bool, const char*) {
     __asm {
         mov eax, ecx
@@ -40,6 +47,8 @@ static void __fastcall dispatcherStandIn(void* receiver,void*,const char* name,v
 int main() {
     const auto matcher = reinterpret_cast<CharacterProfile::MatchFn>(&dirtyFalse);
     check(!matcher(nullptr, nullptr, nullptr, nullptr), "native matcher reads false from AL despite dirty upper EAX");
+    const auto skuCheck = reinterpret_cast<CharacterProfile::SkuFn>(&dirtyFalseSku);
+    check(!skuCheck(nullptr, 1000100, nullptr), "IsValidSKU reads false from AL and cleans two stack arguments");
     int zoneManagerStandIn=0;
     const auto readZone=reinterpret_cast<CharacterProfile::ZoneStringFn>(&zoneReceiver);
     check(readZone(&zoneManagerStandIn,"PlaysetProperties",1,false,nullptr)==
@@ -209,5 +218,45 @@ int main() {
               "only update the live manager after both writes succeed");
         check(out == (fail ? nativeOut : &doubledProps.popoutSquared), "restore pop-out on a failed second write");
     }
+    const AudioNameSize modeGroups[] = {
+        {"brv_bears", 0, {}, 100, 100},
+        {"las_enemies", 0, {}, 100, 100},
+    };
+    const AudioGroupMem groups[] = {
+        {{"tb_modes.fev", 0, {}, 500, 200}, 2, modeGroups},
+        {{"ts_buzz.fev", 1, {}, 400, 150}, 0, nullptr},
+        {{nullptr, 0, {}, 0, 0}, 0, nullptr},
+    };
+    const AudioNameSize banks[] = {
+        {"finn.fsb", 1, {}, 300, 100},
+        {"buzz.fsb", 1, {}, 300, 100},
+        {nullptr, 0, {}, 0, 0},
+    };
+    const auto listed = [&](const char* file, const char* group, bool loadGroup) {
+        AudioHandlerData data{0, file, nullptr, group, nullptr};
+        return audioEntryListed(groups, banks, &data, loadGroup);
+    };
+    check(listed("ts_buzz.fev", nullptr, false), "listed .fev without groups keeps native OOM rejection");
+    check(listed("TB_MODES.FEV", "BRV_Bears", true), "listed .fev and group keep native OOM rejection");
+    check(!listed("tb_modes.fev", "custom_group", true), "unlisted group in a listed .fev uses heap-reserve fallback");
+    check(!listed("trn_clu.fev", nullptr, false), "unlisted shipped .fev uses heap-reserve fallback");
+    check(!listed("custom_hero.fev", nullptr, false), "unlisted mod .fev uses heap-reserve fallback");
+    check(listed("finn.fsb", nullptr, false), "listed bare .fsb keeps native OOM rejection");
+    check(listed("FINN_STR.FSB", nullptr, false), "listed _str .fsb normalizes to its base name");
+    check(listed("buzz_tb.fsb", nullptr, false) && listed("buzz_ps.fsb", nullptr, false), "_tb and _ps .fsb normalize to base name");
+    check(!listed("zurg.fsb", nullptr, false) && !listed("zurg_str.fsb", nullptr, false), "unlisted .fsb uses heap-reserve fallback");
+    check(!listed("finn_extra.fsb", nullptr, false), "unknown suffix is not stripped to an unrelated bank");
+    check(listed("in2_clu.dlg", nullptr, false), "non-.fev/.fsb entries are left to native handling");
+    const std::vector<CustomCarEngine> carEngines = {
+        {"lcr_finn_engine", "av_holly_engine"},
+        {"lcr_luigi_engine", "av_mater_engine"},
+    };
+    const auto* finnEngine = findCarEngineFallback(carEngines, "LCR_Finn_Engine");
+    check(finnEngine && std::strcmp(finnEngine, "av_holly_engine") == 0, "custom car engine fallback matches case-insensitively");
+    const auto* luigiEngine = findCarEngineFallback(carEngines, "lcr_luigi_engine");
+    check(luigiEngine && std::strcmp(luigiEngine, "av_mater_engine") == 0, "custom Mater-template car maps to av_mater_engine");
+    check(!findCarEngineFallback(carEngines, "av_mcqueen_engine"), "stock car engines are never redirected");
+    check(!findCarEngineFallback(carEngines, ""), "empty engine name returns null");
+    check(!findCarEngineFallback(carEngines, nullptr), "null engine name returns null");
     std::printf("PASS: %d policy checks\n",checks);
 }

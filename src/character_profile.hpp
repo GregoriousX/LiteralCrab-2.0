@@ -8,6 +8,7 @@ namespace crabe::di2 {
 struct CharacterProfile {
     // Native matcher returns bool in AL; the rest of EAX is not defined.
     using MatchFn = bool(__thiscall*)(void*, void*, void*, int*);
+    using SkuFn = bool(__thiscall*)(void*, int, int*);
     // GetZoneDataString needs the ZoneManager receiver in ECX, plus four stack args.
     using ZoneStringFn = const char*(__thiscall*)(void*, const char*, int, bool, const char*);
     using MessageFn = void(__thiscall*)(void*, const char*, void*, std::uint32_t);
@@ -38,8 +39,25 @@ struct CharacterProfile {
 
     // Characters with no story home must reach the same admission call as story avatars.
     // The matcher itself stays intact for the travel dialog.
+    // Toy Box Games (Brave, Stitch, Asgard, Kyln) enter the RumpusRoom branch and check
+    // IsValidSKU before returning; redirecting only this call site opens all categories
+    // while preserving car restrictions and Power Disc SKU checks.
     static constexpr std::uint32_t isAvatarValid = 0x9AEF80;
     static constexpr std::uint32_t avatarValidCall = 0x737034;
+    static constexpr std::uint32_t skirmishPush = 0x9AF0D7;
+    static constexpr std::uint32_t skirmishString = 0x127F210;
+    static constexpr std::uint32_t skuCallSite = 0x9AF0E5;
+    static constexpr const char* skuCallPattern = "6A 00 57 8B CE E8 ?? ?? ?? ?? 84 C0 75 24";
+    static constexpr std::uint32_t skuCall = 0x9AF0EA;
+    static constexpr std::uint32_t isValidSku = 0x99B540;
+    // The push at +9 is an image address. The loader relocates it, so the bytes are not fixed.
+    static constexpr const char* isValidSkuPrologue =
+        "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 53 8B 5C";
+    static constexpr std::uint32_t isValidSkuScope = 0x113C518;
+    static constexpr std::uint32_t isValidSkuReturnA = 0x99B5EE;
+    static constexpr std::uint32_t isValidSkuReturnB = 0x99B652;
+    static constexpr const char* ret8 = "C2 08 00";
+    static constexpr std::uint32_t powerDiscSkuCall = 0x9BB847;
     static constexpr std::uint32_t sessionFlag = 0x9AF125;
     static constexpr const char* sessionFlagPattern = "C6 86 C3 00 00 00 01";
     static constexpr std::uint32_t emptyPlayset = 0x9AF18D;

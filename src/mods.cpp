@@ -9,6 +9,7 @@
 #include "toybox_audio.hpp"
 #include "footsteps.hpp"
 #include "car_reactions.hpp"
+#include "custom_audio.hpp"
 #include "city_view.hpp"
 #include "draw_distance.hpp"
 #include "toybox_share.hpp"
@@ -88,6 +89,7 @@ bool installMods(HMODULE host) {
         for (const auto& label : index.disabledBuiltins)
             log("Mods: diagnostic DisableBuiltin skips built-in patch '%s'.", label.c_str());
         if (config().mods && !builtinDisabled("car_reactions")) installCarReactions(host);
+        if (config().mods && !builtinDisabled("custom_audio")) installCustomAudio(host);
         if (config().mods && !builtinDisabled("footsteps")) installFootsteps(host);
         if (config().mods && config().charactersInAnyPlayset) installCharacterFreedom(host);
         addToyBoxLimits(index, config().toyBoxLimitScale);
@@ -110,6 +112,13 @@ bool installMods(HMODULE host) {
                 std::string(toyBoxShareCataloguePatch), "{}");
         }
         installCustomCharacters(host, index, figures);
+        if (config().mods && !builtinDisabled("custom_audio") && !figures.empty()) {
+            std::vector<CustomCarEngine> carEngines;
+            for (const auto& figure : figures)
+                if (!figure.gameplay.engineAudio.empty() && !figure.actor.empty())
+                    carEngines.push_back({figure.actor + "_engine", figure.gameplay.engineAudio});
+            installCustomCarEngines(host, std::move(carEngines));
+        }
         if (characterFreedomActive()) {
             addCharacterFreedomPatches(index);
             addVisitorAudio(index);

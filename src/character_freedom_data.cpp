@@ -311,41 +311,57 @@ end
 
     constexpr std::string_view playsetPatch = R"lua(
 local first, options, log, environment = ...
-local function propertiesFrom(root)
+local function sectionFrom(root, key)
     if type(root) ~= "table" then return nil end
     local records = rawget(root, "Records")
-    if type(records) == "table" and type(rawget(records, "PlaysetProperties")) == "table" then
-        return rawget(records, "PlaysetProperties")
+    if type(records) == "table" and type(rawget(records, key)) == "table" then
+        return rawget(records, key)
     end
-    if type(rawget(root, "PlaysetProperties")) == "table" then return rawget(root, "PlaysetProperties") end
+    if type(rawget(root, key)) == "table" then return rawget(root, key) end
     local zone = rawget(root, "ZoneList")
     if type(zone) == "table" and zone ~= root then
         local nested = rawget(zone, "Records")
-        if type(nested) == "table" and type(rawget(nested, "PlaysetProperties")) == "table" then
-            return rawget(nested, "PlaysetProperties")
+        if type(nested) == "table" and type(rawget(nested, key)) == "table" then
+            return rawget(nested, key)
         end
     end
     return nil
 end
-local properties = propertiesFrom(first) or propertiesFrom(environment) or
-    propertiesFrom(rawget(environment, "ZoneList"))
-if type(properties) ~= "table" then return end
-local changed = 0
-for _, record in pairs(properties) do
-    if type(record) == "table" and rawget(record, "PlaysetUniqueID") ~= nil then
-        -- TeamColors also tests WantToyBoxFX. Preserve the native hidden-team
-        -- appearance when enabling visitor effects in a story playset; worlds
-        -- which already requested Toy Box FX retain their own team-color policy.
-        if rawget(record, "WantToyBoxFX") ~= true then
-            rawset(record, "HideTeamColors", true)
+local properties = sectionFrom(first, "PlaysetProperties") or sectionFrom(environment, "PlaysetProperties") or
+    sectionFrom(rawget(environment, "ZoneList"), "PlaysetProperties")
+if type(properties) == "table" then
+    local changed = 0
+    for _, record in pairs(properties) do
+        if type(record) == "table" and rawget(record, "PlaysetUniqueID") ~= nil then
+            -- TeamColors also tests WantToyBoxFX. Preserve the native hidden-team
+            -- appearance when enabling visitor effects in a story playset; worlds
+            -- which already requested Toy Box FX retain their own team-color policy.
+            if rawget(record, "WantToyBoxFX") ~= true then
+                rawset(record, "HideTeamColors", true)
+            end
+            rawset(record, "WantToyBoxFX", true)
+            rawset(record, "WantBloatFX", true)
+            changed = changed + 1
         end
-        rawset(record, "WantToyBoxFX", true)
-        rawset(record, "WantBloatFX", true)
-        changed = changed + 1
+    end
+    if changed > 0 then
+        log("APPLIED: " .. changed .. " play sets enable Toy Box and motion FX")
     end
 end
-if changed > 0 then
-    log("APPLIED: " .. changed .. " play sets enable Toy Box and motion FX")
+local zones = sectionFrom(first, "Zones") or sectionFrom(environment, "Zones") or
+    sectionFrom(rawget(environment, "ZoneList"), "Zones")
+if type(zones) == "table" then
+    local cars = 0
+    for _, record in pairs(zones) do
+        if type(record) == "table" and rawget(record, "AllowCars") == false and
+           (rawget(record, "MetaGame_Crawl") == true or rawget(record, "MetaGame_Defend") == true) then
+            rawset(record, "AllowCars", true)
+            cars = cars + 1
+        end
+    end
+    if cars > 0 then
+        log("APPLIED: " .. cars .. " Toy Box Game zones allow playable cars")
+    end
 end
 )lua";
 

@@ -906,12 +906,18 @@ int main() {
             "ToyBox={PlaysetUniqueID='TB',WantToyBoxFX=true,HideTeamColors=false},"
             "HiddenToyBox={PlaysetUniqueID='TB2',WantToyBoxFX=true,HideTeamColors=true},"
             "DefaultToyBox={PlaysetUniqueID='TB3',WantToyBoxFX=true},"
-            "Front={Name='menu'}}}}",
+            "Front={Name='menu'}},Zones={"
+            "TBX_Dungeon_BRV_1={MetaGame_Crawl=true,AllowCars=false},"
+            "TBX_Mode_Defend_HUB_Stitch={MetaGame_Defend=true,AllowCars=false},"
+            "OtherRestricted={AllowCars=false}}}}",
             "@gamedb/core/zonelist.lua");
         CHECK(evaluate(zones, "ZoneList.Records.PlaysetProperties.Avengers.WantToyBoxFX==true and "
             "ZoneList.Records.PlaysetProperties.Avengers.WantBloatFX==true and "
             "ZoneList.Records.PlaysetProperties.Avengers.HideTeamColors==true and "
-            "ZoneList.Records.PlaysetProperties.Front.WantToyBoxFX==nil"));
+            "ZoneList.Records.PlaysetProperties.Front.WantToyBoxFX==nil and "
+            "ZoneList.Records.Zones.TBX_Dungeon_BRV_1.AllowCars==true and "
+            "ZoneList.Records.Zones.TBX_Mode_Defend_HUB_Stitch.AllowCars==true and "
+            "ZoneList.Records.Zones.OtherRestricted.AllowCars==false"));
         CHECK(evaluate(zones, R"lua((function()
             local p=ZoneList.Records.PlaysetProperties
             -- Native TeamColors::ShouldBeDisabled (DI2 RVA A15E50).
@@ -942,11 +948,16 @@ int main() {
             lua_State* patched=runPatched(freedom,chunk,"");
             CHECK(evaluate(patched,R"lua((function()
                 local p=ZoneList.Records.PlaysetProperties
+                local z=ZoneList.Records.Zones
                 return p.Avengers.HideTeamColors==true and p.Guardians.HideTeamColors==true
                     and p.SpiderMan.HideTeamColors==true and p.ToyBox.HideTeamColors==nil
                     and p.Avengers.WantToyBoxFX==true and p.Avengers.WantBloatFX==true
                     and p.ToyBox.WantToyBoxFX==true
-                    and ZoneList.Records.Zones.TBX_Mode_Defend_Dozer.HideTeamColors==true
+                    and z.TBX_Mode_Defend_Dozer.HideTeamColors==true
+                    and z.TBX_Mode_Defend_Dozer.AllowCars==true
+                    and z.TBX_Dungeon_BRV_HUB.AllowCars==true
+                    and z.TBX_Mode_Defend_HUB_Stitch.AllowCars==true
+                    and z.TBX_Dungeon_KYLN_HUB.AllowCars==true
             end)())lua"));
             lua_close(patched);
         }
@@ -1279,6 +1290,22 @@ int main() {
                 CHECK(evaluate(s, banks.c_str()));
                 lua_close(s);
             }
+            // Toy Box Games (defend and dungeon) receive the same shared avatar sound groups,
+            // including creating inc_tbgamemode_defend.Files when stock omits it.
+            {
+                auto* s = luaL_newstate();
+                const char* source = "DataMap={Include={inc_tbgamemode_defend={Includes={'inc_tbgamemode_all|Include'}},"
+                    "inc_tbgamemode_dungeon={Files={'Audio|dungeon_crawler.fev'}}}}";
+                CHECK(run(s, source, "", 0) == 0);
+                CHECK(run(s, "return DataMap", "@toyboxdatamap.lua", 0) == 0);
+                luaL_openlibs(s);
+                CHECK(evaluate(s, "table.concat(DataMap.Include.inc_tbgamemode_defend.Files,',')=="
+                    "'Audio|rumpusvehicles.fev,Audio|rumpusvehicles.fev:spd_hovercar,Audio|tomahawk.fev,"
+                    "Audio|steps.fev,Audio|biped.fev,Audio|melee.fev,Audio|clothfoley.fev,Audio|piratefoley.fev,Audio|piratesword.fev'"));
+                CHECK(evaluate(s, "DataMap.Include.inc_tbgamemode_dungeon.Files[1]=='Audio|dungeon_crawler.fev' and "
+                    "#DataMap.Include.inc_tbgamemode_dungeon.Files==10"));
+                lua_close(s);
+            }
         }
         // Installed map fixtures: validate the cross-map edge that synthetic merged maps hid.
         for (const auto* name : {"coredatamap", "toyboxdatamap"}) {
@@ -1290,6 +1317,7 @@ int main() {
             mapApi.adapters={{"IsRegisteredAvatar", &knownAvatar}, {"RegisterPlaysetAvatars", &recordAvatars}};
             Index mapPatches; crabe::di2::addCharacterFreedomPatches(mapPatches);
             crabe::di2::addToyBoxCarAudio(mapPatches);
+            crabe::di2::addVisitorAudio(mapPatches);
             CHECK(configure(mapApi,std::move(mapPatches),&capture,false));
             lua_State* inspected=luaL_newstate(); luaL_openlibs(inspected);
             CHECK(chunkIdentity(chunk.data(),chunk.size(),"").empty());
@@ -1302,8 +1330,22 @@ int main() {
                         if file == 'Audio|rumpusvehicles.fev:spd_hovercar' then count = count + 1 end
                         if file == 'Audio|tomahawk.fev' then throws = throws + 1 end
                     end
+                    local defend = DataMap.Include.inc_tbgamemode_defend.Files
+                    local dungeon = DataMap.Include.inc_tbgamemode_dungeon.Files
+                    local car = DataMap.Include['vehicle_avatarcar.auto'].Files
+                    local playset = DataMap.Playset.toybox.Files
+                    local has = function(list, target)
+                        for _, f in ipairs(list or {}) do if f == target then return true end end
+                        return false
+                    end
                     return count == 1 and throws == 1 and files[1] == 'Audio|rumpusvehicles.fev'
                         and files[2] == 'Audio|rumpuscarbody.fev'
+                        and type(defend) == 'table' and #defend == 9
+                        and type(dungeon) == 'table' and dungeon[1] == 'Audio|dungeon_crawler.fev' and #dungeon == 10
+                        and has(car, 'Audio|rumpusvehicles.fev') and has(car, 'Audio|rumpusvehicles.fev:spd_hovercar')
+                        and has(car, 'Audio|rumpuscarbody.fev') and has(car, 'Audio|surfacetype.fev')
+                        and has(car, 'Audio|weapons.fev')
+                        and has(playset, 'Audio|rumpusvehicles.fev:spd_hovercar')
                 end)())lua"));
             }
             if(lua_istable(inspected,-1)) lua_setglobal(inspected,"InspectedResult");

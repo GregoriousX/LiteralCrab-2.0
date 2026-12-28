@@ -1,6 +1,6 @@
 # LiteralCrab for Disney Infinity 2.0
 
-**Windows Gold Edition · 32-bit ASI · [0.9.44 development build](CHANGELOG.md)**
+**Windows Gold Edition · 32-bit ASI · [0.9.45 development build](CHANGELOG.md)**
 
 LiteralCrab adds borderless and ultrawide display options, frame pacing, Lua and asset mods, playable custom characters and local Toy Box sharing to the PC game.
 
@@ -34,12 +34,12 @@ Close the game, change the existing entry in `LiteralCrab.ini` and restart. **Ba
 | Adjust FPS, brightness, FOV or mouse scaling | Try `[Display] FrameLimit=60` for a 60 FPS cap | [Graphics](docs/graphics-settings.md) |
 | Reduce startup delays and mouse hitches | Controller detection, archive preload and a 3 ms message budget are on by default | [Performance](docs/performance.md) |
 | See more distant buildings, cars or props | Try `[Display] ShowWholeCity=1` in New York | [Draw distance](docs/draw-distance.md) |
-| Use visitors in story playsets | `[Gameplay] CharactersInAnyPlayset=1`, then My Collection | [Character freedom](docs/character-freedom.md) |
+| Use visitors in story playsets and Toy Box Games | `[Gameplay] CharactersInAnyPlayset=1`, then My Collection | [Character freedom](docs/character-freedom.md) |
 | Give the current character level 20 and all skills | `[Gameplay] UnlockSkillsKey=F5`, then press F5. **The game saves immediately.** | [Key choices](docs/configuration.md#gameplay) |
 | Browse local worlds, including compatible DI1 imports | `[ToyBoxes] Enabled=1`, put packages in `toyboxes/` | [Toy Box Share](docs/toyboxes.md) |
 | Raise the editor's seven meter thresholds | `[ToyBox] LimitScale=1.5`, up to 4 | [Editor limits](docs/toybox-limits.md) |
 
-Keep `[Mods] Enabled=1` for folder mods, story visitors, whole-city view, extended traffic and built-in fixes for car reactions, footsteps and Toy Box engine audio. Toy Box Share, editor limits and the skill key work independently. [All settings and defaults](docs/configuration.md)
+Keep `[Mods] Enabled=1` for folder mods, story visitors, whole-city view, extended traffic and built-in fixes for car reactions, footsteps, car/Toy Box audio and unlisted custom sound banks. Toy Box Share, editor limits and the skill key work independently. [All settings and defaults](docs/configuration.md)
 
 ## Make a mod
 
@@ -73,7 +73,7 @@ Find the ASI and default INI in `build/Release/`. The optional documentation aud
 
 ## Polski
 
-Wersja robocza **0.9.44** jest przeznaczona do Windows Gold Edition. Pobierz [paczkę wydania](https://github.com/GregoriousX/LiteralCrab-2.0/releases), jeśli jest dostępna, lub [skompiluj źródła](#build-from-source). Przy zamkniętej grze umieść ASI i INI obok `DisneyInfinity2.exe`. Użyj jednego 32-bitowego loadera ASI. Układ plików pokazano [wyżej](#install). Po starcie sprawdź wersję i wpis `READY` w `LiteralCrab.log`.
+Wersja robocza **0.9.45** jest przeznaczona do Windows Gold Edition. Pobierz [paczkę wydania](https://github.com/GregoriousX/LiteralCrab-2.0/releases), jeśli jest dostępna, lub [skompiluj źródła](#build-from-source). Przy zamkniętej grze umieść ASI i INI obok `DisneyInfinity2.exe`. Użyj jednego 32-bitowego loadera ASI. Układ plików pokazano [wyżej](#install). Po starcie sprawdź wersję i wpis `READY` w `LiteralCrab.log`.
 
 Domyślnie działa tryb bez ramek z limitem 120 FPS. Alt+Enter przełącza tryb okna. [Tabela ustawień](docs/configuration.md) opisuje też opcje startu, pada i rozgrywki. Włączaj je pojedynczo przy zamkniętej grze. Przed testami postaci i większych światów skopiuj zapisy. Odblokowanie umiejętności zapisuje się od razu.
 

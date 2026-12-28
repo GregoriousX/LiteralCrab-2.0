@@ -80,7 +80,8 @@ static std::string manifest(std::string_view body) { return "[Mod]\nName=Test\nE
 static void manifestTests() {
     auto loaded = load([](const fs::path& folder) {
         write(folder / "a/mod.ini", manifest("Name=Zurg\nSource=av_zurg\nDisplayName=Emperor Zurg\nPlayset=ToyBox,avengers\nPortalPosition=after:AV_Buzz\n"
-            "\n[Character.Gameplay]\nItem=ITEM_BLASTER\nAimOffset=-0.5, 2.1, 0\nTools=ITEM_PISTOL,PROP_CAPE\n\n[Character.Stats]\nhealth=300\n\n[Character.Text]\nLCR_Zurg_Rage=Rage\n"));
+            "\n[Character.Gameplay]\nItem=ITEM_BLASTER\nAimOffset=-0.5, 2.1, 0\nTools=ITEM_PISTOL,PROP_CAPE\nAudio=TB_Modes:BRV_Bears\n"
+            "PreloadFiles=Audio|tb_modes:brv_bears,Audio|in2_witch_brave.dlg,Audio|witch_str.fsb\n\n[Character.Stats]\nhealth=300\n\n[Character.Text]\nLCR_Zurg_Rage=Rage\n"));
         write(folder / "b/mod.ini", manifest("Name=LCR_Sif\nSource=characters/avg_sifmg.dnax\nSkuId=1000900\n"));
     });
     CHECK(loaded.figures.size() == 2);
@@ -89,6 +90,7 @@ static void manifestTests() {
         CHECK(a.gateway == "LCR_Zurg" && a.actor == "LCR_Zurg" && a.displayName == "Emperor Zurg" && a.playset == "Avengers");
         CHECK(a.sku == defaultFigureSku("zurg") && a.sku >= 1000200 && a.sku <= 1999999 && a.hudIcon == "ui/icons/hud_playericons_lcr_zurg");
         CHECK(a.gameplay.sourceActor == "av_zurg" && a.gameplay.start[SlotItem] == "ITEM_BLASTER" && a.gameplay.tools.size() == 2);
+        CHECK(a.gameplay.audio == "TB_Modes:BRV_Bears" && a.gameplay.preloadFiles.size() == 3);
         CHECK(a.gameplay.aimOffset && (*a.gameplay.aimOffset)[1] == 2.1 && a.gameplay.stats.size() == 1 && a.gameplay.stats[0].first == "health");
         CHECK(a.texts.size() == 1 && a.texts[0].key == "LCR_Zurg_Rage");
         const auto& b = loaded.figures[1];
@@ -110,6 +112,8 @@ static void manifestTests() {
         {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nAimOffset=1,2\n", "three numbers"},
         {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nAimOffset=1,2,99\n", "invalid number"},
         {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nPreloadFiles=nothing\n", "Kind|path"},
+        {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nAudio=TB_Modes:bad!\n", "InventorySource, SkillTree and Audio"},
+        {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nPreloadFiles=Audio|tb_modes:bad!\n", "Kind|path"},
         {"Name=X\nSource=av_zurg\n[Character.Stats]\nhealth=lots\n", "invalid number"},
         {"Name=X\nSource=av_zurg\n[Character.Text]\nHello=1\n", "must start with LCR_"},
     };
@@ -883,10 +887,14 @@ ToolSetTable = {
         for (const auto* car : cars) write(folder / car / "mod.ini", manifest(std::string("Name=T_") + car + "\nSource=" + car + "\nTemplate=AV_Holly\n"));
         write(folder / "finn2/mod.ini", manifest("Name=Finn\nSource=av_cars_finn\nIcon=ui/icons/hud_playericons_finn\nPortalPosition=after:AV_Holly\nExportAssets=1\n"
             "[Character.Gameplay]\nItem=ITEM_BLASTER\n[Character.Stats]\nhealth=250\nvehicleJumpHeight=2\n"));
+        write(folder / "mater_tpl/mod.ini", manifest("Name=MaterTpl\nSource=av_cars_luigi\nTemplate=AV_Mater\n"));
+        write(folder / "mater_own/mod.ini", manifest("Name=MaterOwn\nSource=av_mater\n"));
+        write(folder / "mcqueen_tpl/mod.ini", manifest("Name=McQueenTpl\nSource=av_cars_ramone\nTemplate=AV_McQueen\n"));
+        write(folder / "francesco_tpl/mod.ini", manifest("Name=FrancescoTpl\nSource=av_cars_flo\nTemplate=AV_Cars_Francesco\n"));
     });
     index = prepare(loaded, true);
-    CHECK(loaded.figures.size() == std::size(cars) + 1 && contains(loaded.messages, "cars have no tools") && contains(loaded.messages, "Template AV_Holly (the default"));
-    if (loaded.figures.size() != std::size(cars) + 1) show(loaded.messages);
+    CHECK(loaded.figures.size() == std::size(cars) + 5 && contains(loaded.messages, "cars have no tools") && contains(loaded.messages, "Template AV_Holly (the default"));
+    if (loaded.figures.size() != std::size(cars) + 5) show(loaded.messages);
     {
         NativeCatalog catalog(index, assets), shippedCars(mods::AssetIndex{}, assets);
         const auto& holly = *shippedCars.chunk("characters/tb_cars_holly.dnax").table("DNA");
@@ -899,6 +907,11 @@ ToolSetTable = {
             for (const auto& [gadget, _] : holly.table("AgentGadgets")->fields) CHECK(dna->table("AgentGadgets")->field(gadget));
             CHECK(text({"AgentGadgets", "Progression", "FileName"}) == g.treeName && text({"AgentGadgets", "Avatar", "iconName"}) == f.hudIcon &&
                 text({"AgentGadgets", "AnimTree", "AnimTreeProjectFile"}) == "Car.animtreeproject" && !text({"Components", "CarsWeaponInventory", "defaultWeaponName"}).empty());
+            CHECK(!g.engineAudio.empty());
+            if (f.name == "Finn") CHECK(g.engineAudio == "av_holly_engine");
+            if (f.name == "MaterTpl" || f.name == "MaterOwn") CHECK(g.engineAudio == "av_mater_engine");
+            if (f.name == "McQueenTpl") CHECK(g.engineAudio == "av_mcqueen_engine");
+            if (f.name == "FrancescoTpl") CHECK(g.engineAudio == "av_cars_francesco_engine");
             CHECK(g.rows.size() == 1);
             const auto actor = data::parseText("A=" + g.rows[0].actorLua), row = data::parseText("D=" + g.rows[0].dependencyLua);
             CHECK(actor.table("A")->text("Type") == "Vehicle" && actor.table("A")->text("SubType") == "AvatarCar" && actor.table("A")->text("Parms").starts_with("DNAFile=" + g.dnaPath));
@@ -906,6 +919,7 @@ ToolSetTable = {
             std::set<std::string> files, includes;
             for (const auto& [_, value] : row.table("D")->table("Files")->indices) files.insert(lowerPath(value.string));
             for (const auto& [_, value] : row.table("D")->table("Includes")->indices) includes.insert(lowerPath(value.string));
+            if (f.name == "MaterTpl" || f.name == "MaterOwn") CHECK(files.contains("audio|cars_mater_monster.fev"));
             const auto model = lowerPath(text({"AgentGadgets", "EntityInstance", "ModelName"}));
             CHECK(files.contains("dna|characters/literalcrab/" + lowerPath(f.gateway)) && files.contains("entity|" + model) && catalog.exists(model + ".bent"));
             CHECK(files.contains("gamedb|gamedb/core/" + lowerPath(g.treeName) + ".lua|1|progression") && files.contains("cho|crs_tow_chain"));
@@ -914,7 +928,8 @@ ToolSetTable = {
             const auto pieces = lowerPath(text({"AgentGadgets", "DynamicExploder", "dynexp_pieceFile"}));
             CHECK(!pieces.empty() && catalog.exists(pieces + ".oct") && files.contains("entity|" + pieces));
             const auto& tree = *catalog.chunk("gamedb/core/" + lowerPath(g.treeName) + ".lua").table("ProgressionTable");
-            CHECK(tree.text("Name") == g.treeName && tree.table("BitMap")->fields.size() == 30);
+            CHECK(tree.text("Name") == g.treeName &&
+                (g.templateFigure == "AV_Holly" ? tree.table("BitMap")->fields.size() == 30 : tree.table("BitMap")->fields.size() >= 20));
             CHECK(index.member("ui/virtualreadercharacters/" + lowerPath(f.gateway) + ".mtb") && index.member(f.hudIcon + ".mtb"));
         }
         // They keep their own looks, sound and handling.
@@ -1026,6 +1041,50 @@ ToolSetTable = {
     else {
         inspect(loaded.figures[0], index, assets);
         CHECK(index.member("characters/literalcrab/assets/" + std::to_string(loaded.figures[0].sku) + "/characters/lcr_new/avg_sif.oct"));
+    }
+
+    // Audio loading: Toy Box Games :group banks, missing/boolean LoadAudio fallbacks, shipped
+    // unlisted trn_clu.fev, .dlg/.fsb PreloadFiles and custom sound/ files in AssetDirectory.
+    loaded = load([](const fs::path& folder) {
+        write(folder / "bear/mod.ini", manifest("Name=Bear\nSource=brv_be_shielded\nTemplate=AVG_Thor\n"
+            "[Character.Gameplay]\nPreloadFiles=Audio|in2_witch_brave.dlg,Audio|witch_str.fsb\n"));
+        write(folder / "stitch_audio/mod.ini", manifest("Name=StitchAudio\nSource=av_zurg\nTemplate=LAS_Stitch\n"
+            "[Character.Gameplay]\nAudio=tb_modes:las_enemies\n"));
+        write(folder / "clu/mod.ini", manifest("Name=Clu\nSource=trn_clu\n"));
+        write(folder / "zurg_snd/mod.ini", manifest("Name=ZurgSnd\nSource=av_zurg\nTemplate=AV_Buzz\n"));
+        write(folder / "tia_snd/mod.ini", manifest("Name=TiaSnd\nSource=pir_tia_dalma\nTemplate=PIR_Barbossa\n"));
+        write(folder / "mysterio_snd/mod.ini", manifest("Name=MysterioSnd\nSource=spd_mysterionpc\nTemplate=SPD_Spiderman\n"));
+        write(folder / "custom_snd/mod.ini", manifest("Name=CustomSnd\nSource=av_zurg\nTemplate=AV_Buzz\nAssetDirectory=files\n"
+            "[Character.Gameplay]\nAudio=lcr_custom_voice\nPreloadFiles=Audio|lcr_custom_voice.dlg,Audio|lcr_custom_voice_str.fsb\n"));
+        write(folder / "custom_snd/files/sound/lcr_custom_voice.fev", "FEV");
+        write(folder / "custom_snd/files/sound/dialog/lcr_custom_voice.dlg", "DLG");
+        write(folder / "custom_snd/files/sound/dialog/enu/lcr_custom_voice_str.fsb", "FSB");
+        write(folder / "bad_snd/mod.ini", manifest("Name=BadSnd\nSource=av_zurg\nTemplate=AV_Buzz\nAssetDirectory=files\nIcon=missing.png\n"));
+        write(folder / "bad_snd/files/sound/lcr_rolled_back.fev", "FEV");
+    });
+    index = prepare(loaded, true);
+    CHECK(loaded.figures.size() == 7);
+    if (loaded.figures.size() != 7) show(loaded.messages);
+    else {
+        const auto depOf = [&](const char* name) -> std::string {
+            for (const auto& f : loaded.figures) if (f.name == name) return f.gameplay.rows[0].dependencyLua;
+            return {};
+        };
+        for (const auto& f : loaded.figures) inspect(f, index, assets);
+        CHECK(depOf("Bear").find("Audio|tb_modes.fev:brv_bears") != std::string::npos);
+        CHECK(depOf("Bear").find("Audio|in2_witch_brave.dlg") != std::string::npos);
+        CHECK(depOf("Bear").find("Audio|witch_str.fsb") != std::string::npos);
+        CHECK(depOf("StitchAudio").find("Audio|tb_modes.fev:las_enemies") != std::string::npos);
+        CHECK(depOf("Clu").find("Audio|trn_clu.fev") != std::string::npos);
+        CHECK(depOf("ZurgSnd").find("Audio|ts_zurgmg.fev") != std::string::npos);
+        CHECK(depOf("TiaSnd").find("Audio|pir_tiadalma.fev") != std::string::npos);
+        CHECK(depOf("MysterioSnd").find("Audio|spd_mysterionpc.fev") != std::string::npos);
+        CHECK(depOf("CustomSnd").find("Audio|lcr_custom_voice.fev") != std::string::npos);
+        CHECK(depOf("CustomSnd").find("Audio|lcr_custom_voice.dlg") != std::string::npos);
+        CHECK(depOf("CustomSnd").find("Audio|lcr_custom_voice_str.fsb") != std::string::npos);
+        CHECK(index.find("sound/lcr_custom_voice.fev") && index.member("sound/lcr_custom_voice.fev"));
+        CHECK(index.find("sound/dialog/lcr_custom_voice.dlg") && index.find("sound/dialog/enu/lcr_custom_voice_str.fsb"));
+        CHECK(!index.find("sound/lcr_rolled_back.fev") && !index.member("sound/lcr_rolled_back.fev"));
     }
 }
 

@@ -6,6 +6,14 @@ These notes track development builds. A version here does not imply a published 
 
 To historia wersji roboczych. Dostępne paczki znajdują się w [wydaniach](https://github.com/GregoriousX/LiteralCrab-2.0/releases).
 
+## 0.9.45
+
+| Area | English | Polski |
+| --- | --- | --- |
+| Toy Box Games | `CharactersInAnyPlayset=1` opens all character categories, playable cars (`AllowCars`) and custom figures in Disney and Marvel Toy Box Games while keeping Power Disc SKU checks. | `CharactersInAnyPlayset=1` otwiera wszystkie kategorie postaci, grywalne samochody (`AllowCars`) oraz własne figurki w Disney i Marvel Toy Box Games z zachowaniem sprawdzania SKU dla Power Disców. |
+| Car audio | Pinned car engine, body, tire and weapon banks (`weapons.fev`) on `vehicle_avatarcar.auto` and shared avatar sound groups on Toy Box Games / `Playset.toybox` so looping engines and car weapons work across zone transitions. | Przypięto banki silnika, karoserii, opon i uzbrojenia aut (`weapons.fev`) w `vehicle_avatarcar.auto` oraz wspólne grupy dźwięków w Toy Box Games i `Playset.toybox`, aby silniki i broń aut działały przy zmianach stref. |
+| Custom audio | Added heap-reserve fallback for unlisted `.fev`, FMOD group and `.fsb` banks, `project:group` / `.dlg` / `.fsb` preloads, `sound/` mounting from `AssetDirectory`, missing/boolean `LoadAudio` voice fallbacks, and automatic template engine fallback for custom cars (`CarAudio::StartEngine`). | Dodano obsługę banków `.fev`, grup FMOD i `.fsb` spoza statycznej tabeli pamięci z kontrolą wolnej sterty audio, preloading `projekt:grupa` / `.dlg` / `.fsb`, montowanie `sound/` z `AssetDirectory`, domyślny dobór głosu przy pustym `LoadAudio` oraz fallback silnika z szablonu dla własnych samochodów (`CarAudio::StartEngine`). |
+
 ## 0.9.44
 
 | Area | English | Polski |

@@ -93,6 +93,14 @@ bool carForm(const Table& dna) {
     for (const auto* gadget : {"Avatar", "ControlMapper", "ToyBoxVehicleData"}) if (!data::path(dna, {"AgentGadgets", gadget})) return false;
     return true;
 }
+std::string carEngineAudio(std::string_view gateway) {
+    const auto key = lower(gateway);
+    if (key == "av_mcqueen" || key == "av_mcqueeninfinite") return "av_mcqueen_engine";
+    if (key == "av_mater") return "av_mater_engine";
+    if (key == "av_cars_francesco") return "av_cars_francesco_engine";
+    if (key == "av_holly") return "av_holly_engine";
+    return {};
+}
 bool avatarRow(const NativeActor& row) { return row.type == "Avatar" || (row.type == "Vehicle" && row.subType == "AvatarCar"); }
 // Copies what the target does not have at all; its own values always stay.
 void fillMissing(Table& target, const Table& from) {
@@ -155,7 +163,7 @@ private:
     Table ownedSource;
     const Table* source{};       // The source character's DNA.
     std::string sourceModel;
-    bool player{}, biped{}, ownBody{}, car{};
+    bool player{}, biped{}, ownBody{}, car{}, explicitCarTemplate{};
     Figure base;                 // The template.
     Figure animator;             // Whose animations fill the gaps.
     PlayerModel built;
@@ -229,6 +237,7 @@ private:
             if (!name->empty() && carFigure(*name) != car)
                 throw std::runtime_error(car ? "the source is a car, so Template must be one too, for example AV_Holly: " + *name :
                     "the source is no car, so Template must be a two-legged figure, for example AV_Buzz: " + *name);
+        explicitCarTemplate = car && (!g.templateFigure.empty() || carFigure(f.baseCharacter));
         if (g.templateFigure.empty() && !(car ? carFigure(f.baseCharacter) : templateFigure(f.baseCharacter))) {
             if (car) {
                 g.templateFigure = "AV_Holly";
@@ -550,6 +559,8 @@ private:
     void carKit() {
         kitFigure = base;
         kit = source;
+        if (!explicitCarTemplate && sourceRow) g.engineAudio = carEngineAudio(sourceRow->name);
+        if (g.engineAudio.empty()) g.engineAudio = carEngineAudio(base.gateway);
         const bool asked = !g.inventorySource.empty() || !g.inventoryExclude.empty() || !g.tools.empty() || !g.toolOverlay.empty() || g.aimOffset ||
             std::any_of(g.start.begin(), g.start.end(), [](const auto& name) { return !name.empty(); });
         note(asked ? "cars have no tools: Item, Prop, Ability, Tools, Inventory, AimOffset and ToolData settings are ignored" : "a car, without tools");
@@ -843,16 +854,24 @@ private:
             if (const auto overrides = string(dna, {"AgentGadgets", "AnimTree", "OverrideFile"}); !overrides.empty() && catalog.exists(overrides))
                 appendUnique(files, "FiberSafeFileCache|" + lower(overrides));
             appendUnique(files, "FlashImg|" + f.hudIcon);
-            // The source's voice bank, when the tools bring another one.
-            if (const auto voice = string(*source, {"AgentGadgets", "Identification", "LoadAudio"}); !voice.empty() &&
-                !same(voice, string(dna, {"AgentGadgets", "Identification", "LoadAudio"})) && soundBank(voice)) appendUnique(files, "Audio|" + lower(voice) + ".fev");
+            // Preload the active audio bank (especially when overridden or borrowed from another kit)
+            // and the source's own voice bank when different.
+            const auto dnaAudio = string(dna, {"AgentGadgets", "Identification", "LoadAudio"});
+            if (!dnaAudio.empty() && soundBank(dnaAudio)) appendUnique(files, formatSoundBank(dnaAudio));
+            if (const auto voice = sourceVoiceBank(); !voice.empty() && !same(voice, dnaAudio) && soundBank(voice))
+                appendUnique(files, formatSoundBank(voice));
             for (auto item : g.preloadFiles) {
                 const auto bar = item.find('|');
                 const auto kind = lower(item.substr(0, bar));
                 // 1.0 wrote choreographies with their folders, 2.0 by name.
                 if (kind == "cho" && lower(item).starts_with("cho|choreographies/")) item = "Cho|" + item.substr(item.rfind('/') + 1);
-                if (kind == "audio" && !soundBank(withoutExtension(item.substr(bar + 1)))) {
-                    if (world == "toybox") note("PreloadFiles: the game has no sound bank " + item.substr(bar + 1) + "; ignored");
+                if (kind == "audio") {
+                    std::string formatted;
+                    if (!audioPreload(item.substr(bar + 1), formatted)) {
+                        if (world == "toybox") note("PreloadFiles: the game has no sound bank " + item.substr(bar + 1) + "; ignored");
+                        continue;
+                    }
+                    appendUnique(files, formatted);
                     continue;
                 }
                 appendUnique(files, customAssetPath(f, item));
@@ -882,18 +901,98 @@ private:
             const auto bar = item.rfind('|');
             if (bar != std::string::npos && catalog.mapped(world, item.substr(bar + 1), item.substr(0, bar))) appendUnique(includes, item);
         }
+        if (same(g.engineAudio, "av_mater_engine")) appendUnique(files, "Audio|cars_mater_monster.fev");
     }
     // McQueen's paint is part of his actor row.
     static std::string paint(const std::string& parms) {
         const auto at = parms.find("modelDef=");
         return at == std::string::npos ? std::string{} : "; " + parms.substr(at, parms.find(';', at) - at) + ";";
     }
-    bool soundBank(const std::string& name) {
-        const auto path = "sound/" + lower(name) + ".fev";
-        if (assets.find(path) || assets.member(path)) return true;
-        const auto file_ = catalog.gameAssets() + L"\\sound\\" + std::wstring(name.begin(), name.end()) + L".fev";
+    bool audioFileExists(const std::string& relative) {
+        const auto key = lower(relative);
+        if (assets.find(key) || assets.member(key)) return true;
+        std::wstring file_ = catalog.gameAssets() + L"\\" + std::wstring(key.begin(), key.end());
+        std::replace(file_.begin(), file_.end(), L'/', L'\\');
         const auto attributes = GetFileAttributesW(file_.c_str());
         return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+    }
+    static std::pair<std::string, std::string> splitSoundBank(const std::string& spec) {
+        const auto colon = spec.find(':');
+        auto project = lower(colon == std::string::npos ? spec : spec.substr(0, colon));
+        auto group = colon == std::string::npos ? std::string{} : lower(spec.substr(colon + 1));
+        if (project.ends_with(".fev")) project.resize(project.size() - 4);
+        return {std::move(project), std::move(group)};
+    }
+    static std::string formatSoundBank(const std::string& spec) {
+        const auto [project, group] = splitSoundBank(spec);
+        return group.empty() ? "Audio|" + project + ".fev" : "Audio|" + project + ".fev:" + group;
+    }
+    bool soundBank(const std::string& spec) {
+        const auto [project, _] = splitSoundBank(spec);
+        return !project.empty() && audioFileExists("sound/" + project + ".fev");
+    }
+    bool audioPreload(const std::string& spec, std::string& formatted) {
+        const auto key = lower(spec);
+        if (key.find(':') != std::string::npos) {
+            if (!soundBank(key)) return false;
+            formatted = formatSoundBank(key);
+            return true;
+        }
+        if (key.ends_with(".dlg")) {
+            if (!audioFileExists("sound/dialog/" + key) && !audioFileExists("sound/" + key)) return false;
+            formatted = "Audio|" + spec;
+            return true;
+        }
+        if (key.ends_with(".fsb")) {
+            const auto stem = key.substr(0, key.size() - 4);
+            bool found = audioFileExists("sound/" + key) || audioFileExists("sound/dialog/enu/" + key);
+            for (const std::string_view suffix : {"_str", "_tb", "_ps"})
+                found = found || audioFileExists("sound/dialog/enu/" + stem + std::string(suffix) + ".fsb") ||
+                    audioFileExists("sound/" + stem + std::string(suffix) + ".fsb");
+            if (!found) {
+                const auto suffixMatch = [&](std::string_view path) {
+                    if (!path.starts_with("sound/dialog/") || !path.ends_with(".fsb")) return false;
+                    const auto slash = path.rfind('/');
+                    const auto leaf = path.substr(slash + 1);
+                    if (leaf == key) return true;
+                    for (const std::string_view suffix : {"_str", "_tb", "_ps"})
+                        if (leaf == stem + std::string(suffix) + ".fsb") return true;
+                    return false;
+                };
+                for (const auto& r : assets.redirects) if (suffixMatch(r.path)) { found = true; break; }
+                for (const auto& m : assets.members) if (!found && suffixMatch(m.name)) { found = true; break; }
+            }
+            if (!found) return false;
+            formatted = "Audio|" + spec;
+            return true;
+        }
+        if (!soundBank(key)) return false;
+        formatted = formatSoundBank(key);
+        return true;
+    }
+    // Some shipped NPC/cut DNAs omit LoadAudio (or store a boolean) even though a matching .fev exists.
+    std::string sourceVoiceBank() {
+        if (const auto explicitBank = string(*source, {"AgentGadgets", "Identification", "LoadAudio"}); !explicitBank.empty())
+            return explicitBank;
+        auto stem = lower(withoutExtension(g.sourceDna));
+        if (const auto slash = stem.rfind('/'); slash != std::string::npos) stem.erase(0, slash + 1);
+        std::vector<std::string> candidates;
+        const auto add = [&](std::string name) {
+            if (!name.empty() && std::find(candidates.begin(), candidates.end(), name) == candidates.end())
+                candidates.push_back(std::move(name));
+        };
+        add(stem);
+        if (stem.ends_with("mg") && stem.size() > 2) add(stem.substr(0, stem.size() - 2));
+        if (stem.ends_with("_npc") && stem.size() > 4) add(stem.substr(0, stem.size() - 4));
+        if (stem.ends_with("npc") && stem.size() > 3) add(stem.substr(0, stem.size() - 3));
+        const auto first = stem.find('_');
+        const auto second = first != std::string::npos ? stem.find('_', first + 1) : std::string::npos;
+        if (second != std::string::npos && stem.find('_', second + 1) == std::string::npos)
+            add(stem.substr(0, second) + stem.substr(second + 1));
+        add(stem + "mg");
+        if (second != std::string::npos) add(stem.substr(0, second));
+        for (const auto& name : candidates) if (soundBank(name)) return name;
+        return {};
     }
 };
 

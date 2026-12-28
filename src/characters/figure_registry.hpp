@@ -46,7 +46,7 @@ struct CustomGameplay {
     std::string dnaOverlay, toolOverlay, skillOverlay, dnaScript;
     bool enabled() const noexcept { return !sourceDna.empty() || !sourceActor.empty(); }
     // Resolved at startup.
-    std::string dnaPath, toolSet, treeName;
+    std::string dnaPath, toolSet, treeName, engineAudio;
     std::vector<WorldRow> rows;
 };
 struct CustomFigure {

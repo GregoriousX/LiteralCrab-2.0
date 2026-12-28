@@ -305,10 +305,17 @@ void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& 
         if (!files.emplace(stored, std::move(data)).second) throw std::runtime_error("duplicate private resource path: " + relative);
     }
     if (files.empty()) throw std::runtime_error("private asset folder is empty");
+    // Audio banks and dialogue tables have a fixed engine root under assets/sound/.
+    const auto isAudioAsset = [](std::string_view path) {
+        if (!path.starts_with("sound/")) return false;
+        for (const std::string_view ext : {".fev", ".fsb", ".dlg", ".name"})
+            if (path.ends_with(ext)) return true;
+        return false;
+    };
     ResourceAliases prepared;
     std::map<std::string, std::string> textures;
     for (const auto& [path, data] : files) {
-        auto target = prefix + path;
+        auto target = isAudioAsset(path) ? path : prefix + path;
         if (path.ends_with(".tbody")) {
             const auto leaf = path.substr(path.rfind('/') + 1);
             const auto sourceHash = unhex(leaf.substr(0, leaf.size() - 6));
@@ -317,10 +324,12 @@ void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& 
             if (!added && found->second != privateHash) throw std::runtime_error("ambiguous private texture hash");
             target = "textures/" + hex(privateHash) + ".tbody";
         }
-        alias(prepared, path, target);
-        const auto dot = path.rfind('.'), slash = path.rfind('/');
-        if (!path.ends_with(".tbody") && dot != path.npos && (slash == path.npos || dot > slash))
-            alias(prepared, path.substr(0, dot), target.substr(0, target.rfind('.')));
+        if (target != path) {
+            alias(prepared, path, target);
+            const auto dot = path.rfind('.'), slash = path.rfind('/');
+            if (!path.ends_with(".tbody") && dot != path.npos && (slash == path.npos || dot > slash))
+                alias(prepared, path.substr(0, dot), target.substr(0, target.rfind('.')));
+        }
     }
     std::vector<mods::AssetMember> pending;
     std::vector<mods::AssetRedirect> disk;

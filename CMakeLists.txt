@@ -39,6 +39,7 @@ add_library(LiteralCrab SHARED
     src/characters/custom_characters.cpp
     ${CUSTOM_CHARACTERS}
     src/car_reactions.cpp
+    src/custom_audio.cpp
     src/footsteps.cpp
     src/skill_unlock.cpp
     src/mods.cpp

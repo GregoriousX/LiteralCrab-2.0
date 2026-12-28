@@ -1,6 +1,6 @@
 # Characters in any playset
 
-This optional feature lets characters enter story playsets outside their original world. Inside a playset, **My Collection** in the virtual portal offers the catalogue's All Characters list instead of restricting it to that playset's cast.
+This optional feature lets characters enter story playsets and Toy Box Games outside their original world. Inside a playset, **My Collection** in the virtual portal offers the catalogue's All Characters list instead of restricting it to that playset's cast; inside Disney and Marvel Toy Box Games (Brave Forest Siege, Stitch's Tropical Rescue, Assault on Asgard, Escape from the Kyln), all character categories, playable cars and custom figures are selectable while Power Disc SKU checks remain.
 
 ## Enable it
 
@@ -24,6 +24,7 @@ Open the virtual portal and select **My Collection → All Characters**. Visitor
 | --- | --- | --- |
 | Avengers | Character swaps, controls, several Crystal and Glow variants and playable cars have worked in gameplay. | Some civilians still ignore visitor attacks. |
 | Spider-Man and Guardians | Tests cover story data and visitor dependencies. | Individual missions, vehicles and abilities still need gameplay checks. |
+| Toy Box Games (Brave, Stitch, Asgard, Kyln) | Native SKU admission, playable cars (`AllowCars`) and shared visitor sound groups are opened; Power Disc SKU checks stay intact. | Verify all categories, cars and custom characters in gameplay. |
 | Toy Box with visitors enabled | Since 0.9.43 the loader skips incomplete story records for Loki and Green Goblin. | Verify names, purchased skills, staff, grenades and attacks in the game. |
 | Custom figures | The loader prepares [playset rows](custom-characters-reference.md#play-sets). | Try the figure in a Toy Box first. Story missions remain unverified. |
 
@@ -44,7 +45,7 @@ Set `CharactersInAnyPlayset=0` and restart. The native character-selection rules
 
 ## Polski
 
-Włącz `[Mods] Enabled=1` i `[Gameplay] CharactersInAnyPlayset=1`. Po restarcie otwórz portal i wybierz **Moja kolekcja → Wszystkie postacie**. Goście korzystają z wersji z Toy Box, a miejscowe postacie zachowują wersje fabularne. Gra nadal sprawdza wymagania misji i dostęp do pojazdów. Opcja nie odblokowuje umiejętności.
+Włącz `[Mods] Enabled=1` i `[Gameplay] CharactersInAnyPlayset=1`. Po restarcie otwórz portal i wybierz **Moja kolekcja → Wszystkie postacie**. Opcja otwiera także wszystkie kategorie postaci, grywalne samochody oraz własne figurki w Toy Box Games (Brave Forest Siege, Stitch's Tropical Rescue, Assault on Asgard, Escape from the Kyln), z zachowaniem sprawdzania SKU dla Power Disców. Goście korzystają z wersji z Toy Box, a miejscowe postacie zachowują wersje fabularne. Gra nadal sprawdza wymagania misji i dostęp do pojazdów. Opcja nie odblokowuje umiejętności.
 
 W Avengers sprawdzono zmianę postaci, sterowanie, samochody oraz wybrane warianty Crystal i Glow. Część cywilów nie reaguje na ataki. Dane Spider-Mana i Strażników sprawdzono automatycznie. W Toy Boksie trzeba potwierdzić drzewka, nazwy, broń i ataki Lokiego oraz Zielonego Goblina po poprawce 0.9.43. Własne figurki wypróbuj najpierw w Toy Boksie.
 

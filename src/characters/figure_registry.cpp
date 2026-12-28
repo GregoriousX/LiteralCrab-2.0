@@ -30,6 +30,11 @@ bool identifier(std::string_view value) {
             return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_';
         });
 }
+bool audioIdentifier(std::string_view value) {
+    const auto colon = value.find(':');
+    if (colon == std::string_view::npos) return identifier(value);
+    return identifier(value.substr(0, colon)) && identifier(value.substr(colon + 1));
+}
 // Text shown to players: UTF-8 without control characters.
 bool label(std::string_view value, std::size_t maximum, bool empty = false) {
     return (empty || !value.empty()) && value.size() <= maximum &&
@@ -203,8 +208,10 @@ CustomGameplay gameplaySection(const std::wstring& file, const std::string& sour
     result.inventorySource = get(fields, "inventorysource");
     result.skillTree = get(fields, "skilltree");
     result.audio = get(fields, "audio");
-    for (const auto* name : {&result.inventorySource, &result.skillTree, &result.audio})
+    for (const auto* name : {&result.inventorySource, &result.skillTree})
         if (!name->empty() && !identifier(*name)) throw std::runtime_error("InventorySource, SkillTree and Audio must be names: " + *name);
+    if (!result.audio.empty() && !audioIdentifier(result.audio))
+        throw std::runtime_error("InventorySource, SkillTree and Audio must be names: " + result.audio);
     result.inventoryExclude = list(get(fields, "inventoryexclude"));
     result.tools = list(get(fields, "tools"));
     for (const auto* names : {&result.inventoryExclude, &result.tools})
@@ -234,7 +241,11 @@ CustomGameplay gameplaySection(const std::wstring& file, const std::string& sour
         bool known{};
         for (const std::string_view name : {"DNA", "Script", "Entity", "Cho", "Audio", "AnimTreeProject", "BehaviorMap", "MaterialBundle", "FlashImg", "AssetFile"})
             known = known || kind == name;
-        if (split == std::string::npos || !known || !resourcePath(file_.substr(split + 1)))
+        const auto target = split == std::string::npos ? std::string_view{} : std::string_view(file_).substr(split + 1);
+        const auto colon = kind == "Audio" ? target.find(':') : std::string_view::npos;
+        const bool validTarget = colon == std::string_view::npos ? resourcePath(target)
+            : resourcePath(target.substr(0, colon)) && identifier(target.substr(colon + 1));
+        if (split == std::string::npos || !known || !validTarget)
             throw std::runtime_error("PreloadFiles entries are Kind|path, for example Cho|avatarspawn_deathfall: " + file_);
     }
     for (const auto& [name, value] : section(file, L"Character.Stats")) {

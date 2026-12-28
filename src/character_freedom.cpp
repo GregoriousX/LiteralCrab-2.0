@@ -33,13 +33,15 @@ namespace {
     AssignFn assignLiteral = nullptr;
     using MatchFn = CharacterProfile::MatchFn;
     MatchFn originalMatch = nullptr;
+    using SkuFn = CharacterProfile::SkuFn;
+    SkuFn originalSku = nullptr;
     const char*(__cdecl* toLString)(lua_State*, int, std::size_t*) = nullptr;
     void(__cdecl* pushBoolean)(lua_State*, int) = nullptr;
 
     CharacterPlaysets ownership;
     SRWLOCK ownershipLock = SRWLOCK_INIT;
-    unsigned char savedActor[2]{}, savedMaps[2]{}, savedEmpty[2]{}, savedCall[5]{};
-    bool wroteActor = false, wroteMaps = false, wroteEmpty = false, wroteCall = false;
+    unsigned char savedActor[2]{}, savedMaps[2]{}, savedEmpty[2]{}, savedCall[5]{}, savedSkuCall[5]{};
+    bool wroteActor = false, wroteMaps = false, wroteEmpty = false, wroteCall = false, wroteSkuCall = false;
     volatile LONG variantEvents = 0;
     CharacterProfile::MessageFn originalMessage = nullptr;
     void* messageTarget = nullptr;
@@ -68,17 +70,19 @@ namespace {
     }
     void restorePatches() noexcept {
         if (!imageBase) return;
+        if (wroteSkuCall) restoreCode(imageBase + CharacterProfile::skuCall, savedSkuCall, sizeof(savedSkuCall));
         if (wroteCall) restoreCode(imageBase + CharacterProfile::matchCall, savedCall, sizeof(savedCall));
         if (wroteEmpty) restoreCode(imageBase + CharacterProfile::emptyPlaysetJump, savedEmpty, sizeof(savedEmpty));
         if (wroteMaps) restoreCode(imageBase + CharacterProfile::dataMapEdit, savedMaps, sizeof(savedMaps));
         if (wroteActor) restoreCode(imageBase + CharacterProfile::actorListEdit, savedActor, sizeof(savedActor));
-        wroteCall = wroteEmpty = wroteMaps = wroteActor = false;
+        wroteSkuCall = wroteCall = wroteEmpty = wroteMaps = wroteActor = false;
     }
     void clearCalls() noexcept {
         originalVariant = nullptr;
         zoneString = nullptr;
         assignLiteral = nullptr;
         originalMatch = nullptr;
+        originalSku = nullptr;
         creationTarget = nullptr;
         imageBase = 0;
         originalMessage = nullptr;
@@ -203,6 +207,15 @@ namespace {
         return 1;
     }
 
+    // Toy Box Games (Brave, Stitch, Asgard, Kyln) gate avatars by world SKU (Disney=3, Marvel=2)
+    // in IsAvatarValid's RumpusRoom branch. Returning true here reaches the native valid path
+    // while keeping earlier car/ability/death checks and Power Disc SKU checks intact.
+    bool __fastcall admitAnySku(void* self, void*, int characterId, int* reason) {
+        if (originalSku && originalSku(self, characterId, reason)) return true;
+        if (reason) *reason = 0;
+        return true;
+    }
+
     void __fastcall chooseAvatarVariant(void* self, void*, void* io) {
         char base[192]{};
         const bool haveBase = copyGenie(io, base, sizeof(base));
@@ -272,8 +285,17 @@ namespace {
             codeMatches(base + P::actorFlagSet, P::actorFlagPattern) &&
             codeMatches(base + P::dataMapFlagSet, P::dataMapFlagPattern);
         const bool admission = callsTo(base, P::avatarValidCall, P::isAvatarValid) &&
+            callsTo(base, P::skuCall, P::isValidSku) &&
+            callsTo(base, P::powerDiscSkuCall, P::isValidSku) &&
             callsTo(base, P::matchCall, P::isMatchingPlaysets) &&
             callsTo(base, P::travelCall, P::isMatchingPlaysets) &&
+            codeMatches(base + P::skirmishPush, "68") &&
+            absolute(base, P::skirmishPush + 1, P::skirmishString) &&
+            codeMatches(base + P::skuCallSite, P::skuCallPattern) &&
+            codeMatches(base + P::isValidSku, P::isValidSkuPrologue) &&
+            absolute(base, P::isValidSku + 9, P::isValidSkuScope) &&
+            codeMatches(base + P::isValidSkuReturnA, P::ret8) &&
+            codeMatches(base + P::isValidSkuReturnB, P::ret8) &&
             codeMatches(base + P::sessionFlag, P::sessionFlagPattern) &&
             codeMatches(base + P::emptyPlayset, P::emptyPlaysetPattern) &&
             codeMatches(base + P::avatarValidReturn, P::ret14) &&
@@ -313,6 +335,7 @@ bool installCharacterFreedom(HMODULE host) {
     zoneString = reinterpret_cast<ZoneStringFn>(base + CharacterProfile::zoneString);
     assignLiteral = reinterpret_cast<AssignFn>(base + CharacterProfile::assignLiteral);
     originalMatch = reinterpret_cast<MatchFn>(base + CharacterProfile::isMatchingPlaysets);
+    originalSku = reinterpret_cast<SkuFn>(base + CharacterProfile::isValidSku);
     auto* target = reinterpret_cast<void*>(base + CharacterProfile::creationKey);
     if (MH_CreateHook(target, reinterpret_cast<void*>(&chooseAvatarVariant),
                       reinterpret_cast<void**>(&originalVariant)) != MH_OK || !originalVariant) {
@@ -345,7 +368,13 @@ bool installCharacterFreedom(HMODULE host) {
         reinterpret_cast<std::uintptr_t>(&admitAnyPlayset) - (site + 5));
     std::memcpy(call + 1, &relative, 4);
     wroteCall = admission && wroteEmpty && writeCode(reinterpret_cast<void*>(site), call, 5, savedCall);
-    const bool admitted = wroteCall || (!admission && (wroteMaps || !loadAll));
+    unsigned char skuPatch[5] = {0xE8};
+    const auto skuSite = base + CharacterProfile::skuCall;
+    const auto skuRelative = static_cast<std::int32_t>(
+        reinterpret_cast<std::uintptr_t>(&admitAnySku) - (skuSite + 5));
+    std::memcpy(skuPatch + 1, &skuRelative, 4);
+    wroteSkuCall = admission && wroteCall && writeCode(reinterpret_cast<void*>(skuSite), skuPatch, 5, savedSkuCall);
+    const bool admitted = wroteSkuCall || (!admission && (wroteMaps || !loadAll));
     // Diagnostic only: leave the native avatar-variant choice unhooked.
     const bool variantHook = !builtinDisabled("character_variant");
     if (!variantHook) log("Character freedom: avatar variant hook skipped by DisableBuiltin.");
@@ -379,7 +408,7 @@ bool installCharacterFreedom(HMODULE host) {
         if (!playerRowsSupported || !installCharacterCombatTrace(base, &playerToolOwner))
             log("Character freedom: passive combat diagnostics unavailable.");
     }
-    log("Character freedom: playset admission, actor lists and dependency maps opened; visitor actors keep their Toy Box form.");
+    log("Character freedom: playset and Toy Box Game admission, actor lists and dependency maps opened; visitor actors keep their Toy Box form.");
     return true;
 }
 
