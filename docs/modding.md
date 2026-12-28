@@ -4,51 +4,38 @@
 
 The DI2 loader uses the same manifest and script conventions as LiteralCrab for DI1. It supports Lua source overrides, patches, loose replacement assets and ordinary ZIP asset packages. Mods need DI2-compatible script targets and assets; compatibility with a DI1 manifest alone is not enough.
 
-Put each mod in `mods/<folder>/` beside `LiteralCrab.asi`. Restart after installing, removing or changing configuration. `[Mods] Enabled=0` disables mod discovery. With no usable script or asset targets, no mod hooks are installed. `Trace=1` logs chunk names and asset requests for diagnosis; leave it off during normal play.
+Put each mod in `mods/<folder>/` beside `LiteralCrab.asi`. Restart after changes. `[Mods] Enabled=0` disables discovery and dependent built-ins, including story visitors, whole-city view and traffic extensions. With mods enabled, built-in audio and reaction fixes can run even with an empty folder. [Toy Box limits](toybox-limits.md) and [Toy Box Share](toyboxes.md) can activate Lua independently.
 
-The optional `[ToyBox] LimitScale` in 0.7.0 is a built-in Lua data patch, independent of folder mod discovery. Values above 1 require the Lua hook even with no folder mods. It runs after mod patches; do not scale the same thresholds twice in a separate mod. See [Toy Box limits](toybox-limits.md).
+### Try a read-only patch
 
-Version 0.8.0 adds the built-in [Toy Box Share menu](toyboxes.md), also independent of folder mods. Its menu patch requires the Lua hook. Chunk identities are read from little- or big-endian Lua 5.1 headers, including the shipped DI2 presentation menu bytecode.
-
-```text
-mods/my_mod/
-  mod.ini
-  user.ini               # optional player preferences
-  patches/example.lua
-  replace/example.lua
-  assets/ui/example.mtb  # optional loose asset
-  my_assets.zip          # optional ZIP with an assets/ tree
-```
-
-Example manifest (replace the example target with a chunk actually found in DI2):
+1. Copy the [example manifest](../examples/mods/example/mod.ini) and its [patch](../examples/mods/example/patches/example.lua) to `mods/example/`. Keep `patches/example.lua` under it.
+2. Keep `[Mods] Enabled=1` in `LiteralCrab.ini`. The sample ships disabled. Create `mods/example/user.ini` with these lines.
 
 ```ini
 [Mod]
-Name=My DI2 mod
 Enabled=1
+```
 
+3. Restart, enter a Toy Box and search `LiteralCrab.log` for `Toy Box meter SystemRam=`. The sample reads the meter value before built-in scaling. It leaves the table unchanged. Set `Enabled=0` in `user.ini` to disable the sample.
+
+The manifest targets `toyboxstats_limits.lua` by name and `contains:ToyBoxLimits` for unnamed chunks. A patch receives the first return value, mod options, a logger and the chunk environment. `[Override]` maps a target to replacement Lua source. `[Patch]` runs after the chunk.
+
+The example uses these entries in `mod.ini`.
+
+```ini
 [Options]
-ShowExtras=1
-Label=hello
+Label=Toy Box meter
 
 [Patch]
-Presentation/Example.lua=patches/example.lua
-
-[Override]
-GameDB/Example.lua=replace/example.lua
+toyboxstats_limits.lua=patches/example.lua
+contains:ToyBoxLimits=patches/example.lua
 ```
 
-`user.ini` can override `[Mod] Enabled` and options declared by the mod. Folder names determine load order, compared case-insensitively. If multiple mods override the same script or asset, the first wins and a conflict is logged. Patches compose in load order; repeated `[Patch]` keys are supported.
+To change the prefix, add `[Options]` and `Label=My meter` to `user.ini`. The patch reads `options.Label`. Keep `mod.ini` unchanged so your preferences stay separate when you update the mod.
 
-A patch receives the chunk's first return value, its options, a logger and the chunk's environment:
+### Conflicts and diagnostics
 
-```lua
-local result, options, log, environment = ...
-if type(result) == "table" and options.ShowExtras == 1 then
-    result.MyExtra = options.Label
-    log("extra configured")
-end
-```
+`user.ini` can override `[Mod] Enabled` and declared `[Options]`. Folder names determine load order, compared case-insensitively. The first override for a given script or asset wins. Patches compose in load order, including repeated `[Patch]` keys. Check the log for conflicts. Set `[Mods] Trace=1` temporarily to identify a real DI2 target. Avoid scaling the same limits in two patches. See [DI1 compatibility](di1-compatibility.md).
 
 The wrapper preserves the game's results, arguments and errors. Patch errors are logged; a failed override compilation falls back to the original game chunk. Script files must contain source text, stay inside the mod folder after resolving links, and be between 1 byte and 4 MiB. UTF-8 with a byte-order mark is accepted, here and in `.lua`, `.dnax`, `.btx` and `.bmx` asset files. A missing or invalid script skips its whole mod. Other valid mods continue to load.
 
@@ -62,17 +49,15 @@ ZIP packages support Store and Deflate, with CRC validation. Encryption, split a
 
 ### Custom characters
 
-A `[Character]` section in `mod.ini` adds a playable character of the mod's own, with its own figure, model, tools and skills. See [Custom characters](custom-characters.md).
+A `[Character]` section in `mod.ini` adds a playable character of the mod's own, with its own figure, model, tools and skills. See [Make your own character](custom-characters.md) and the template `examples/mods/my-character`.
 
 ## Polski
 
-Loader DI2 zachowuje format `mod.ini` i `user.ini` z LiteralCraba DI1. Obsługuje podmianę źródła Lua, łatki, luźne assety i paczki ZIP z drzewem `assets/`. Wersja 0.5.0 przeszła testy automatyczne i sprawdzenie sygnatur EXE; działanie modów w rozgrywce DI2 wymaga jeszcze weryfikacji.
+W `mods/<folder>/` obok ASI umieść folder moda. `[Mods] Enabled=0` wyłącza mody folderowe oraz zależne funkcje, w tym gości fabularnych, widok całego miasta i zwiększony zasięg ruchu. Przy włączonych modach wbudowane poprawki dźwięku i reakcji mogą działać bez dodatkowych plików. [Limity](toybox-limits.md) i [Toy Box Share](toyboxes.md) mogą korzystać z Lua niezależnie.
 
-Każdy mod umieść w `mods/<folder>/` obok ASI. Po zmianach uruchom grę ponownie. `[Mods] Enabled=0` wyłącza loader; bez użytecznych celów modów nie są zakładane dodatkowe haki. `Trace=1` zapisuje nazwy chunków i żądania assetów. Przykłady manifestu i łatki powyżej są wspólne dla obu wersji językowych.
+Skopiuj [manifest](../examples/mods/example/mod.ini) wraz z [łatką](../examples/mods/example/patches/example.lua) do `mods/example/`, zachowując podfolder `patches`. Zostaw `[Mods] Enabled=1` w głównym INI. W `mods/example/user.ini` wpisz sekcję `[Mod]` i poniżej `Enabled=1`. Po restarcie wejdź do Toy Box i wyszukaj `Toy Box meter SystemRam=` w logu. Przykład odczytuje wartość przed wbudowanym skalowaniem. Wyłącz go przez `Enabled=0`. Do identyfikacji skryptów i zasobów włącz chwilowo `[Mods] Trace=1`. [Przenoszenie z DI1](di1-compatibility.md#polski).
 
-Opcja `[ToyBox] LimitScale` z 0.7.0 jest osobną wbudowaną łatką danych Lua, działającą po łatkach modów. Przy wartości powyżej 1 używa hooka Lua także bez modów folderowych i przy `[Mods] Enabled=0`. Nie skaluj tych samych progów ponownie innym modem. [Szczegóły limitów](toybox-limits.md).
-
-W 0.8.0 dodano [menu Toy Box Share](toyboxes.md), również niezależne od modów folderowych i wymagające hooka Lua. Nazwy chunków są rozpoznawane w nagłówkach little- i big-endian, w tym rzeczywistym bytecode menu DI2.
+Aby zmienić prefiks wpisu w logu, dodaj w `user.ini` sekcję `[Options]` z `Label=My meter`. Łatka odczytuje `options.Label`.
 
 `user.ini` nadpisuje włączenie moda i jego zadeklarowane opcje. Kolejność wyznaczają nazwy folderów bez rozróżnienia wielkości liter. Przy konflikcie podmian wygrywa pierwszy mod, a łatki składają się w kolejności ładowania. Błędna kompilacja podmiany zachowuje oryginalny chunk; błąd łatki jest logowany. Brakujący albo nieprawidłowy plik Lua pomija cały mod. Źródła muszą mieć 1 bajt–4 MiB i pozostawać wewnątrz folderu moda także po rozwiązaniu dowiązań.
 
@@ -82,4 +67,4 @@ Przy `[Gameplay] CharactersInAnyPlayset=1` i zainstalowanej części natywnej ł
 
 Assety odwzorowują drzewo `assets`. Członek `example.mtb` z `assets/ui/ui.zip` trafia do `assets/ui/example.mtb`; tekstury `.tbody` są wyszukiwane jako `textures/<nazwa>`. ZIP-y używają Store lub Deflate, z kontrolą CRC; szyfrowanie, archiwa dzielone i ZIP64 nie są obsługiwane. ZIP-y pakują assety, a źródła łatek Lua pozostają luźnymi plikami. Archiwa gry nie są przebudowywane. Odczyty plików dyskowych są przekierowywane, zapis pozostaje oryginalny. Obsługa innych ścieżek odczytu i streamingu nie została potwierdzona. Nie dołączaj plików gry do dystrybucji moda.
 
-Sekcja `[Character]` w `mod.ini` dodaje własną grywalną postać z osobną figurką, modelem, narzędziami i umiejętnościami. Opis: [Własne postacie](custom-characters.md#polski).
+Sekcja `[Character]` w `mod.ini` dodaje własną grywalną postać z osobną figurką, modelem, narzędziami i umiejętnościami. Opis: [przewodnik krok po kroku](custom-characters.md#polski), szablon: `examples/mods/my-character`.

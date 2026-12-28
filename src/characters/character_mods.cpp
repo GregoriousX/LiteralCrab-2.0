@@ -48,23 +48,45 @@ TextureKey contentKey(std::string_view bytes) {
     for (unsigned i = 0; i < 8; ++i) key[i] = static_cast<char>(value >> (i * 8));
     return key;
 }
-// The DDS image behind Icon: a .dds file of the mod, or the texture of a single-picture bundle.
-std::string iconImage(NativeCatalog& catalog, const CustomFigure& f) {
-    auto icon = lower(f.icon);
-    if (icon.ends_with(".dds")) {
-        const auto valid = icon.front() != '/' && icon.find("..") == std::string::npos && icon.find(':') == std::string::npos;
-        std::string bytes;
+// An image file of the mod for this Icon, or nothing. Authors name it with or without its ending
+// and keep it beside mod.ini, in AssetDirectory or in assets, so all of these are looked at.
+std::string modImage(NativeCatalog& catalog, const CustomFigure& f, const std::string& icon, std::string& used) {
+    const std::array<std::string, 3> endings{".dds", ".png", ".tbody"};
+    auto stem = icon;
+    std::vector<std::string> order;
+    for (const auto& ending : endings) if (icon.ends_with(ending)) { stem.resize(icon.size() - ending.size()); order.push_back(ending); }
+    for (const auto& ending : endings) if (order.empty() || ending != order.front()) order.push_back(ending);
+    std::vector<std::string> folders{""};
+    if (!f.assetDirectory.empty()) folders.push_back(f.assetDirectory + "/");
+    folders.push_back("assets/");
+    for (const auto& folder : folders) for (const auto& name : {stem, stem.substr(stem.rfind('/') + 1)}) for (const auto& ending : order) {
+        const auto relative = folder + name + ending;
         mods::AssetMember file;
-        file.file = f.modPath + L"\\" + std::wstring(icon.begin(), icon.end());
+        file.file = f.modPath + L"\\" + std::wstring(relative.begin(), relative.end());
         std::replace(file.file.begin(), file.file.end(), L'/', L'\\');
-        const auto attributes = valid ? GetFileAttributesW(file.file.c_str()) : INVALID_FILE_ATTRIBUTES;
-        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
-            !catalog.assets().read(file, bytes)) throw std::runtime_error("Icon file not found in the mod folder: " + f.icon);
+        const auto attributes = GetFileAttributesW(file.file.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) continue;
+        std::string bytes;
+        if (!catalog.assets().read(file, bytes)) throw std::runtime_error("cannot read the Icon file " + relative);
+        used = relative;
+        if (bytes.starts_with("\x89PNG")) return pngToDds(bytes);
+        if (!bytes.starts_with("DDS ")) throw std::runtime_error("the Icon file is neither a PNG nor a DDS image: " + relative);
         return bytes;
     }
+    return {};
+}
+// The DDS image behind Icon: an image file of the mod, or the texture of a single-picture bundle.
+std::string iconImage(NativeCatalog& catalog, const CustomFigure& f, std::string& used) {
+    auto icon = lower(f.icon);
+    if (icon.empty() || icon.front() == '/' || icon.back() == '/' || icon.find("..") != std::string::npos || icon.find(':') != std::string::npos)
+        throw std::runtime_error("Icon must be a picture of the mod or of the game: " + f.icon);
     if (icon.ends_with(".mtb")) icon.resize(icon.size() - 4);
-    if (!icon.starts_with("ui/") || icon.find("..") != std::string::npos || icon.find(':') != std::string::npos)
-        throw std::runtime_error("Icon must be a .dds file of the mod or a ui/... picture of the game");
+    if (auto image = modImage(catalog, f, icon, used); !image.empty()) return image;
+    if (!catalog.exists(customAssetPath(f, icon + ".mtb")) && catalog.exists("ui/icons/" + icon.substr(icon.rfind('/') + 1) + ".mtb"))
+        icon = "ui/icons/" + icon.substr(icon.rfind('/') + 1);
+    if (!catalog.exists(customAssetPath(f, icon + ".mtb")))
+        throw std::runtime_error("Icon not found: " + f.icon + ". The game has no such picture. For your own, put a PNG or DDS file with this name beside mod.ini");
+    used = icon;
     const auto data = catalog.read(customAssetPath(f, icon + ".mtb"));
     if (data.size() < 48 || data.compare(0, 4, "BNDL") || word(data, 4) != 1 || word(data, 12) != 1 ||
         data.compare(16, 4, "TEXB") || word(data, 20) != 3 || word(data, 28) != 1) throw std::runtime_error("Icon is not a single picture: " + f.icon);
@@ -80,39 +102,30 @@ std::string iconImage(NativeCatalog& catalog, const CustomFigure& f) {
     const auto folder = directoryOf(icon);
     if (const auto zip = catalog.archive(folder + folder.substr(folder.rfind('/')) + ".zip"))
         if (const auto* entry = zip->find(texture)) return zip->read(*entry);
-    throw std::runtime_error("the texture of " + f.icon + " is missing");
+    throw std::runtime_error("the texture of " + f.icon + " is missing. A renamed .mtb still points to its old texture; a PNG or DDS file is simpler");
 }
 std::string portalName(const CustomFigure& f) { return lower(f.gateway); }
 }
 
-void prepareCustomCharacterPictures(mods::AssetIndex& assets, const std::wstring& gameAssets,
-    std::vector<CustomFigure>& figures, std::vector<std::string>& messages) {
-    if (figures.empty()) return;
-    NativeCatalog catalog(assets, gameAssets);
-    std::erase_if(figures, [&](const CustomFigure& f) {
-        try {
-            const auto source = iconImage(catalog, f);
-            struct Picture { std::string folder, name, image; };
-            const auto name = portalName(f);
-            std::vector<Picture> pictures{
-                {"ui/virtualreadercharacters/", name, makePortalPortrait(source, 512, false)},
-                {"ui/virtualreadercharacters/", name + "_s", makePortalPortrait(source, 512, true)},
-                {"ui/virtualreadercharacters/", name + "_sm", makePortalPortrait(source, 256, false)},
-                {"ui/icons/", f.hudIcon.substr(f.hudIcon.rfind('/') + 1), makeHudIcon(source)},
-            };
-            for (auto& picture : pictures) {
-                if (assets.member(picture.folder + picture.name + ".mtb")) continue;  // The author's own picture.
-                const auto key = contentKey(picture.image);
-                addGenerated(assets, picture.folder + picture.name + ".mtb", bundle(picture.name, key));
-                if (!assets.member(texturePath(key))) addGenerated(assets, texturePath(key), std::move(picture.image));
-            }
-            messages.push_back("Custom character " + f.name + ": pictures made from " + f.icon);
-            return false;
-        } catch (const std::exception& error) {
-            messages.push_back("Custom character " + f.name + ": REJECTED picture: " + error.what());
-            return true;
-        }
-    });
+void prepareCustomCharacterPictures(mods::AssetIndex& assets, NativeCatalog& catalog,
+    const CustomFigure& f, std::vector<std::string>& messages) {
+    std::string used;
+    const auto source = iconImage(catalog, f, used);
+    struct Picture { std::string folder, name, image; };
+    const auto name = portalName(f);
+    std::vector<Picture> pictures{
+        {"ui/virtualreadercharacters/", name, makePortalPortrait(source, 512, false)},
+        {"ui/virtualreadercharacters/", name + "_s", makePortalPortrait(source, 512, true)},
+        {"ui/virtualreadercharacters/", name + "_sm", makePortalPortrait(source, 256, false)},
+        {"ui/icons/", f.hudIcon.substr(f.hudIcon.rfind('/') + 1), makeHudIcon(source)},
+    };
+    for (auto& picture : pictures) {
+        if (assets.member(picture.folder + picture.name + ".mtb")) continue;  // The author's own picture.
+        const auto key = contentKey(picture.image);
+        addGenerated(assets, picture.folder + picture.name + ".mtb", bundle(picture.name, key));
+        if (!assets.member(texturePath(key))) addGenerated(assets, texturePath(key), std::move(picture.image));
+    }
+    messages.push_back("Custom character " + f.name + ": pictures made from " + used);
 }
 
 namespace {

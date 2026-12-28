@@ -173,7 +173,9 @@ double rigDistance(const std::map<std::string, std::array<double, 3>>& a, const 
 PlayerModel preparePlayerModel(NativeCatalog& catalog, mods::AssetIndex& assets, std::string_view namespaceKey,
     std::string_view sourceModel, std::string_view templateModel, AnimationMode mode, ResourceAliases& aliases) {
     PlayerModel result;
-    if (mode == AnimationMode::Source) return result;
+    // An author's own textures or mesh files need a private model to appear on, whatever its animations.
+    const bool edited = !aliases.empty();
+    if (mode == AnimationMode::Source && !edited) return result;
     const auto source = lowerPath(sourceModel), sourceDirectory = directoryOf(source);
     const auto prefix = "characters/literalcrab/assets/" + std::string(namespaceKey) + "/";
     const auto entityName = prefix + source + ".bent";
@@ -191,7 +193,7 @@ PlayerModel preparePlayerModel(NativeCatalog& catalog, mods::AssetIndex& assets,
     if (mode == AnimationMode::Complete && !entity) throw std::runtime_error("Animations=Complete needs a source entity (BENT): " + source);
     if (templateModel.empty()) throw std::runtime_error("player animations need a template model");
     const auto donorPath = lowerPath(templateModel), donorDirectory = directoryOf(donorPath);
-    if (donorPath == source) return result;
+    if (donorPath == source && !edited) return result;
     const auto donorMembers = catalog.modelMembers(donorPath);
     const auto donorBytes = entityBytes(catalog, donorMembers, donorPath + ".bent");
     if (donorBytes.empty()) throw std::runtime_error("template entity not found: " + donorPath + ".bent");
@@ -202,7 +204,9 @@ PlayerModel preparePlayerModel(NativeCatalog& catalog, mods::AssetIndex& assets,
     const bool sameChannels = entity && channels(*entity) != scene::npos && channels(donor) != scene::npos &&
         sameSubtree(*entity, channels(*entity), donor, channels(donor));
     result.channelsDiffer = entity && !sameChannels;
-    if (mode == AnimationMode::Auto) {
+    if (mode == AnimationMode::Source) {
+        if (!entity) throw std::runtime_error("Animations=source needs a source entity (BENT): " + source);
+    } else if (mode == AnimationMode::Auto) {
         // Enemies share the channels but animate their own fighting style with a few player
         // aliases. Only an entity with at least half of the template's aliases is a player's.
         const auto shared = static_cast<std::size_t>(std::count_if(donorAnimations.begin(), donorAnimations.end(),
@@ -215,12 +219,13 @@ PlayerModel preparePlayerModel(NativeCatalog& catalog, mods::AssetIndex& assets,
         scene::setText(s, atom, relativePath(sourceDirectory, joinPath(from, scene::text(s, atom))));
     };
     scene::Scene built;
-    if (mode == AnimationMode::Complete) {
+    if (mode != AnimationMode::Template) {
         built = *entity;
         const auto files = scene::child(built, 0, "Files");
         if (files == scene::npos) throw std::runtime_error("entity has no Files block");
         std::vector<scene::Atom> appended;
         for (const auto& [alias, index] : donorAnimations) {
+            if (mode == AnimationMode::Source) break;
             if (!present.insert(lowerPath(alias)).second) continue;
             const auto depth = built.atoms[files].depth + 1 - donor.atoms[index].depth;
             for (auto at = index, end = scene::subtreeEnd(donor, index); at < end; ++at) {
@@ -234,7 +239,7 @@ PlayerModel preparePlayerModel(NativeCatalog& catalog, mods::AssetIndex& assets,
             ++result.addedAliases;
         }
         // Nothing missing: the stock or authored entity stays in use as it is.
-        if (!result.addedAliases) return result;
+        if (!result.addedAliases && !edited) return result;
         built.atoms.insert(built.atoms.begin() + static_cast<std::ptrdiff_t>(scene::subtreeEnd(built, files)), appended.begin(), appended.end());
     } else {
         // The template keeps its channels and animations; only its mesh becomes the source's.
@@ -287,6 +292,9 @@ PlayerModel preparePlayerModel(NativeCatalog& catalog, mods::AssetIndex& assets,
     for (const auto& path : needed)
         if (path.starts_with("textures/") && path.ends_with(".tbody") && path.size() == 31)
             textures.emplace(unhex8(path.substr(9, 16)), textureKey(namespaceKey, path));
+    // Textures the author replaced: the model's materials point at the private copies.
+    for (const auto& [from, to] : aliases)
+        if (from.starts_with("textures/") && from.size() == 31 && to.size() == 31) textures[unhex8(from.substr(9, 16))] = unhex8(to.substr(9, 16));
     std::vector<mods::AssetMember> members;
     std::vector<std::string> missing;
     for (const auto& path : needed) {

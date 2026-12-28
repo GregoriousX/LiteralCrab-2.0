@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "characters/portrait_texture.hpp"
+extern "C" {
+#include "third_party/puff/puff.h"
+}
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -280,6 +283,82 @@ std::string fit(std::string_view dds, unsigned size, const Frame& frame) {
     }
     return result;
 }
+}
+
+std::string pngToDds(std::string_view png) {
+    const auto big = [&](std::size_t at) {
+        if (at > png.size() || png.size() - at < 4) invalid("the PNG file is cut off");
+        std::uint32_t value{};
+        for (unsigned i = 0; i < 4; ++i) value = value << 8 | static_cast<unsigned char>(png[at + i]);
+        return value;
+    };
+    if (png.size() < 33 || png.substr(0, 8) != std::string_view("\x89PNG\r\n\x1a\n", 8) || png.substr(12, 4) != "IHDR") invalid("invalid PNG file");
+    const std::size_t width = big(16), height = big(20);
+    const unsigned depth = static_cast<unsigned char>(png[24]), type = static_cast<unsigned char>(png[25]);
+    if (!width || !height || width > 4096 || height > 4096) invalid("PNG pictures can be up to 4096 pixels wide and high");
+    if (png[28]) invalid("save the PNG without interlacing");
+    const unsigned channels = type == 0 || type == 3 ? 1 : type == 2 ? 3 : type == 4 ? 2 : type == 6 ? 4 : 0;
+    if (!channels || !(depth == 8 || (depth == 16 && type != 3) || ((depth == 1 || depth == 2 || depth == 4) && channels == 1))) invalid("unsupported PNG pixel format");
+    std::string packed;
+    std::string_view palette, clear;
+    bool ended{};
+    for (std::size_t at = 8; at + 12 <= png.size() && !ended;) {
+        const std::size_t size = big(at);
+        if (size > png.size() - at - 12) invalid("the PNG file is cut off");
+        const auto name = png.substr(at + 4, 4), data = png.substr(at + 8, size);
+        if (name == "IDAT") packed += data;
+        else if (name == "PLTE") palette = data;
+        else if (name == "tRNS") clear = data;
+        ended = name == "IEND";
+        at += size + 12;
+    }
+    const std::size_t bits = channels * depth, step = (std::max)(std::size_t(1), bits / 8), row = (width * bits + 7) / 8;
+    if (packed.size() < 6) invalid("the PNG file has no picture data");
+    std::vector<unsigned char> raw((row + 1) * height);
+    unsigned long produced = static_cast<unsigned long>(raw.size()), consumed = static_cast<unsigned long>(packed.size() - 2);
+    if (puff(raw.data(), &produced, reinterpret_cast<const unsigned char*>(packed.data()) + 2, &consumed) != 0 || produced != raw.size()) invalid("damaged PNG picture data");
+    std::string dds(128 + width * height * 4, '\0');
+    dds.replace(0, 4, "DDS "); put(dds, 4, 124); put(dds, 8, 0x100F);
+    put(dds, 12, static_cast<std::uint32_t>(height)); put(dds, 16, static_cast<std::uint32_t>(width)); put(dds, 20, static_cast<std::uint32_t>(width * 4)); put(dds, 28, 1);
+    put(dds, 76, 32); put(dds, 80, rgbFlag | alphaPixelsFlag); put(dds, 88, 32);
+    put(dds, 92, 0x00FF0000); put(dds, 96, 0x0000FF00); put(dds, 100, 0x000000FF); put(dds, 104, 0xFF000000); put(dds, 108, 0x1000);
+    for (std::size_t y = 0; y < height; ++y) {
+        auto* line = raw.data() + y * (row + 1) + 1;
+        const auto* above = y ? line - (row + 1) : nullptr;
+        const unsigned filter = line[-1];
+        if (filter > 4) invalid("damaged PNG picture data");
+        for (std::size_t i = 0; i < row; ++i) {
+            const int a = i >= step ? line[i - step] : 0, b = above ? above[i] : 0, c = above && i >= step ? above[i - step] : 0;
+            int guess = filter == 1 ? a : filter == 2 ? b : filter == 3 ? (a + b) / 2 : 0;
+            if (filter == 4) {
+                const int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
+                guess = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+            }
+            line[i] = static_cast<unsigned char>(line[i] + guess);
+        }
+        for (std::size_t x = 0; x < width; ++x) {
+            const auto sample = [&](unsigned channel) -> unsigned {
+                if (depth >= 8) return line[x * step + channel * (depth / 8)];
+                return (line[x * depth / 8] >> (8 - depth - x * depth % 8)) & ((1u << depth) - 1);
+            };
+            unsigned r{}, g{}, b{}, a = 255;
+            if (type == 3) {
+                const std::size_t index = sample(0);
+                if (index * 3 + 3 > palette.size()) invalid("damaged PNG palette");
+                r = static_cast<unsigned char>(palette[index * 3]); g = static_cast<unsigned char>(palette[index * 3 + 1]); b = static_cast<unsigned char>(palette[index * 3 + 2]);
+                if (index < clear.size()) a = static_cast<unsigned char>(clear[index]);
+            } else if (channels <= 2) {
+                r = g = b = depth < 8 ? sample(0) * 255 / ((1u << depth) - 1) : sample(0);
+                if (channels == 2) a = sample(1);
+            } else {
+                r = sample(0); g = sample(1); b = sample(2);
+                if (channels == 4) a = sample(3);
+            }
+            const auto at = 128 + (y * width + x) * 4;
+            dds[at] = static_cast<char>(b); dds[at + 1] = static_cast<char>(g); dds[at + 2] = static_cast<char>(r); dds[at + 3] = static_cast<char>(a);
+        }
+    }
+    return dds;
 }
 
 std::string makePortalPortrait(std::string_view dds, unsigned size, bool selected) {

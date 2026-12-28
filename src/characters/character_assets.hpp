@@ -14,14 +14,12 @@ void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& 
 std::string privateAssetPath(const ResourceAliases& aliases, std::string_view logical);
 // Rewrites the 8-byte texture keys of a native BNDL v1 / TEXB v3 bundle and
 // validates its MATP metadata; keys absent from the map are kept.
+// Shader names of a material bundle; empty for a picture.
+std::vector<std::string> bundleShaders(std::string_view bundle);
 void rebindBundleTextures(std::string& bundle, const std::map<std::string, std::string>& textures);
 // Redirects every resource path in a data table, in place.
 void remapAliases(data::Value& value, const ResourceAliases& aliases);
 // Publishes a file made at startup. Throws when a mod already supplies that name.
 void addGenerated(mods::AssetIndex& assets, std::string path, std::string bytes);
-// Mounts only the declaring mod's AssetDirectory under a SKU-specific namespace.
-// Failed mounts publish nothing and remove the figure before portal registration.
-void prepareCustomAssetDirectories(mods::AssetIndex& assets, std::vector<CustomFigure>& figures,
-    std::vector<std::string>& messages);
 std::string customAssetPath(const CustomFigure& figure, std::string_view logical);
 }

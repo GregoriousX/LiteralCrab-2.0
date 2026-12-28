@@ -457,6 +457,26 @@ for _, name in ipairs({"avengers", "guardians", "spiderman"}) do
         log("APPLIED: visitor preloads linked to " .. name)
     end
 end
+-- Two story maps hold an unfinished copy of a Toy Box figure's row, without its skill tree, tools
+-- and attacks. With the maps of every world loaded at once the game finds that copy first, so the
+-- figure has an empty skill tree. Without the copy it finds the complete Toy Box row.
+local actors = rawget(map, "Actor")
+if type(actors) == "table" then
+    for _, name in ipairs({"avg_loki", "spd_greengoblin"}) do
+        local row = rawget(actors, name)
+        local files = type(row) == "table" and rawget(row, "Files")
+        if type(files) == "table" and type(rawget(actors, name .. "_ps")) == "table" then
+            local complete = false
+            for index = 1, #files do
+                if type(files[index]) == "string" and string.find(string.lower(files[index]), "|progression", 1, true) then complete = true end
+            end
+            if not complete then
+                rawset(actors, name, nil)
+                log("APPLIED: incomplete preload row of " .. name .. " removed; the Toy Box row is used")
+            end
+        end
+    end
+end
 )lua";
 
     // Story-playset vehicle pads only act for avatars with a SummonMount gadget.

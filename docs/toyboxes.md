@@ -45,7 +45,7 @@ Format support does not guarantee that every old toy, script or world behaves id
 
 ## Your saves and source packages
 
-Imports appear only in the Toy Box Share catalogue (**My Toy Boxes** and **Disney's Toy Boxes**) as read-only entries. The game's ordinary load and save lists show only your own saves, exactly as without the mod. The importer does not copy them into your player-save folder or overwrite source packages. It writes converted data to `toyboxes/.cache/` and leaves ordinary game saving to the game.
+Imports appear only in the Toy Box Share catalogue (**My Toy Boxes** and **Disney's Toy Boxes**) as read-only entries. Ordinary menus filter imported slots. When a real save uses the same slot, that save takes priority. Since 0.9.44 the menu checks the last profile whose native file scan completed. Switching profiles is covered by an automated test. Simultaneous profile menus have not been verified. If a save looks missing, stop before saving, set `[ToyBoxes] Enabled=0` and restart with the correct profile. The importer does not copy them into your player-save folder or overwrite source packages. It writes converted data to `toyboxes/.cache/` and leaves ordinary game saving to the game.
 
 To remove an imported box, remove its source package while the game is closed and restart. Cloud upload, download and deletion actions are disabled for the imported catalogue. This feature does not restore Disney's cloud service or multiplayer.
 
@@ -72,5 +72,13 @@ Separate several URLs with spaces. The server can provide `index.txt`, with one 
 | `ServerMirrorMB` | `1024` | `16`–`65536` MB for mirrored packages. |
 
 Invalid values use the defaults. Corrupt, unsupported or oversized files are skipped and explained in `LiteralCrab.log`. If a box is missing, check its format, matching companion files, required world and the log. Do not bundle copyrighted game assets with a package distribution.
+
+## Polski
+
+Ustaw `[ToyBoxes] Enabled=1`. Pozostaw puste `Servers` dla trybu lokalnego. Włóż kopię ZIP lub komplet plików świata i nagłówka do `toyboxes/` obok ASI. Przy wielu światach zachowaj odpowiadające sobie numery plików. Uruchom grę ponownie i otwórz **Toy Box → Toy Box Share → My Toy Boxes → Play Now**. Zgodne światy DI1 w wersji 31 korzystają z migracji gry. Zabawki i logika mogą działać inaczej.
+
+Importy są tylko do odczytu. Przekonwertowane dane trafiają do `toyboxes/.cache/`. Aby usunąć import lokalny, przy zamkniętej grze przenieś paczkę poza `toyboxes/`. Przy kolizji numerów pierwszeństwo ma prawdziwy zapis. Od 0.9.44 menu korzysta z ostatniego ukończonego skanowania profilu. Zmianę profilu sprawdzono automatycznie, równoczesnych menu nie sprawdzono. Gdy brakuje zapisu, niczego nie zapisuj. Ustaw `[ToyBoxes] Enabled=0` i sprawdź właściwy profil po restarcie.
+
+Pobieranie z serwerów jest eksperymentalne. Adresy HTTP(S) oddzielaj spacjami. Serwer może używać `index.txt` lub listy HTML. Puste `Servers` wyłącza pobieranie i ukrywa kopie serwerowe. [Ustawienia i limity](configuration.md#toyboxes).
 
 [Back to README](../README.md)

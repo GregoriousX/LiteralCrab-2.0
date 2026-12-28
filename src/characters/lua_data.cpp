@@ -379,6 +379,38 @@ std::string literal(const Value& value) {
     return "nil";
 }
 
+std::string pretty(const Value& value, unsigned indent) {
+    if (!value.isTable()) return literal(value);
+    const auto& table = *value.table;
+    if (table.fields.empty() && table.indices.empty() && table.flags.empty()) return "{}";
+    const auto plain = [](const std::string& key) {
+        for (const auto* word : {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or",
+            "repeat", "return", "then", "true", "until", "while"}) if (key == word) return false;
+        if (key.empty() || (key[0] >= '0' && key[0] <= '9')) return false;
+        for (const unsigned char c : key) if (!std::isalnum(c) && c != '_') return false;
+        return true;
+    };
+    // A plain list of short values fits on one line.
+    bool list = table.fields.empty() && table.flags.empty();
+    double next = 1;
+    for (const auto& [key, item] : table.indices) list = list && key == next++ && !item.isTable();
+    const std::string pad((indent + 1) * 4, ' ');
+    std::string result = list ? "{ " : "{\n";
+    if (list) {
+        for (const auto& [_, item] : table.indices) result += literal(item) + ", ";
+        result.resize(result.size() - 2);
+        return result + " }";
+    }
+    for (const auto& [key, item] : table.indices) {
+        Value number; number.type = Value::Type::Number; number.number = key;
+        result += pad + "[" + literal(number) + "] = " + pretty(item, indent + 1) + ",\n";
+    }
+    for (const auto& [key, item] : table.fields)
+        result += pad + (plain(key) ? key : "[" + mods::luaQuote(key) + "]") + " = " + pretty(item, indent + 1) + ",\n";
+    for (const auto& [key, item] : table.flags) result += pad + (key ? "[true] = " : "[false] = ") + pretty(item, indent + 1) + ",\n";
+    return result + std::string(indent * 4, ' ') + "}";
+}
+
 const Value* path(const Table& root, std::initializer_list<std::string_view> keys) {
     const Table* current = &root;
     const Value* found = nullptr;

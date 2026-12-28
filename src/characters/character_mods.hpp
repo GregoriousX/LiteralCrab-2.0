@@ -7,10 +7,9 @@
 #include "mods/lua_mods.hpp"
 
 namespace crabe::di2 {
-// Fits each figure's Icon into portal and HUD pictures. Pictures a mod supplies under the final
-// names are kept. Removes figures whose icon cannot be used.
-void prepareCustomCharacterPictures(mods::AssetIndex& assets, const std::wstring& gameAssets,
-    std::vector<CustomFigure>& figures, std::vector<std::string>& messages);
+class NativeCatalog;
+void prepareCustomCharacterPictures(mods::AssetIndex& assets, NativeCatalog& catalog,
+    const CustomFigure& figure, std::vector<std::string>& messages);
 // Registry, My Collection and revive screen patches.
 void addCustomCharacterPortal(mods::Index& index, const std::vector<CustomFigure>& figures);
 std::string customCharacterCatalogPatch(const std::vector<CustomFigure>& figures);

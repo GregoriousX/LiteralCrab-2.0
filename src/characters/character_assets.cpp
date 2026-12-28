@@ -87,6 +87,36 @@ void validateMaterials(std::string_view data) {
     at=(at+materials*4ull+15)&~std::size_t(15);
     if (at>data.size() || (materials && at==data.size())) invalid();
 }
+// textures/<16 digits>[_label].dds is the friendly spelling of the game's textures/<16 digits>.tbody.
+std::string textureName(const std::string& path) {
+    if (!path.starts_with("textures/") || !path.ends_with(".dds")) return path;
+    const auto digits = path.substr(9, 16);
+    if (path.size() < 29 || digits.find_first_not_of("0123456789abcdef") != digits.npos || (path[25] != '.' && path[25] != '_'))
+        throw std::runtime_error("texture files are named textures/<16 digits>.dds, with an optional _label after the digits: " + path);
+    return "textures/" + digits + ".tbody";
+}
+void checkTexture(const std::string& path, std::string_view data) {
+    if (data.size() < 128 || data.substr(0, 4) != "DDS " || word(data, 4) != 124 || word(data, 76) != 32) throw std::runtime_error("not a DDS image: " + path);
+    auto height = word(data, 12), width = word(data, 16);
+    const auto flags = word(data, 80);
+    const auto code = data.substr(84, 4);
+    const bool blocks = (flags & 4) && (code == "DXT1" || code == "DXT3" || code == "DXT5");
+    const bool rgb32 = !(flags & 4) && (flags & 0x40) && !word(data, 84) && word(data, 88) == 32;
+    if (!blocks && !rgb32) throw std::runtime_error("save this texture as DXT1, DXT3, DXT5 or uncompressed 32-bit: " + path);
+    if (!width || !height || width > 8192 || height > 8192) throw std::runtime_error("unsupported texture size: " + path);
+    const auto levels = (std::max)(1u, word(data, 28));
+    const auto blockBytes = code == "DXT1" ? 8u : 16u;
+    std::size_t remaining = data.size() - 128;
+    for (unsigned level = 0; level < levels; ++level) {
+        const auto bytes = blocks ? ((width + 3) / 4) * ((height + 3) / 4) * blockBytes : width * height * 4;
+        if (remaining < bytes) throw std::runtime_error("the texture file is cut off: " + path);
+        remaining -= bytes;
+        if (width == 1 && height == 1 && level + 1 < levels)
+            throw std::runtime_error("too many texture mipmap levels: " + path);
+        width = (std::max)(1u, width / 2);
+        height = (std::max)(1u, height / 2);
+    }
+}
 void rebindTextures(std::string& data, const std::map<std::string, std::string>& textures) {
     if (data.size() < 16 || data.substr(0, 4) != "BNDL" || word(data, 4) != 1 || word(data, 8) != data.size())
         throw std::runtime_error("private texture rebinding requires a BNDL v1 / TEXB v3 bundle");
@@ -195,6 +225,27 @@ void addGenerated(mods::AssetIndex& assets, std::string path, std::string bytes)
     assets.members.insert(place, std::move(member));
 }
 
+std::vector<std::string> bundleShaders(std::string_view data) {
+    std::vector<std::string> result;
+    if (data.size() < 16 || data.substr(0, 4) != "BNDL") return result;
+    std::size_t chunk = 16;
+    for (unsigned c = 0, chunks = word(data, 12); c < chunks; ++c) {
+        const auto size = word(data, chunk + 8);
+        if (size < 12 || size > data.size() - chunk) throw std::runtime_error("invalid material bundle");
+        const auto part = data.substr(chunk, size);
+        if (part.substr(0, 4) == "MATP") {
+            validateMaterials(part);
+            std::size_t at = 20;
+            for (unsigned i = 0, count = word(part, 16); i < count; ++i) {
+                const auto end = part.find('\0', at);
+                result.emplace_back(part.substr(at, end - at));
+                at = end + 1;
+            }
+        }
+        chunk += size;
+    }
+    return result;
+}
 void rebindBundleTextures(std::string& bundle, const std::map<std::string, std::string>& textures) {
     rebindTextures(bundle, textures);
 }
@@ -231,6 +282,7 @@ void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& 
     const auto prefix = "characters/literalcrab/assets/" + std::string(namespaceKey) + "/";
     std::map<std::string, std::string> files;
     std::set<std::string> normalized;
+    std::map<std::string, std::wstring> renamed;  // Stored name -> the author's file.
     std::size_t bytes{};
     for (const auto& file : fs::recursive_directory_iterator(root)) {
         const auto flags = GetFileAttributesW(file.path().c_str());
@@ -247,7 +299,10 @@ void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& 
         if (file.file_size() != data.size()) normalized.insert(relative);
         bytes += data.size();
         if (files.size() >= 4096 || bytes > (512ull << 20)) throw std::runtime_error("private asset folder exceeds 4096 files or 512 MiB");
-        if (!files.emplace(relative, std::move(data)).second) throw std::runtime_error("duplicate private resource path: " + relative);
+        const auto stored = textureName(relative);
+        if (stored.starts_with("textures/")) checkTexture(relative, data);
+        if (stored != relative) renamed[stored] = file.path().wstring();
+        if (!files.emplace(stored, std::move(data)).second) throw std::runtime_error("duplicate private resource path: " + relative);
     }
     if (files.empty()) throw std::runtime_error("private asset folder is empty");
     ResourceAliases prepared;
@@ -279,7 +334,7 @@ void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& 
         // Opaque resources (including native model sidecars and audio
         // banks) can also be opened by Windows instead of the member
         // loader. Redirect only unchanged bytes to their own mod file.
-        if (data == original && !normalized.contains(path)) disk.push_back({target, (root / fs::path(path)).wstring()});
+        if (data == original && !normalized.contains(path)) disk.push_back({target, renamed.contains(path) ? renamed.at(path) : (root / fs::path(path)).wstring()});
         mods::AssetMember member; member.name = target;
         member.generated = std::make_shared<const std::string>(std::move(data));
         pending.push_back(std::move(member));
@@ -294,18 +349,4 @@ void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& 
     aliases = std::move(prepared);
 }
 
-void prepareCustomAssetDirectories(mods::AssetIndex& assets, std::vector<CustomFigure>& figures,
-    std::vector<std::string>& messages) {
-    std::erase_if(figures, [&](CustomFigure& f) {
-        if (f.assetDirectory.empty()) return false;
-        try {
-            const auto before = assets.members.size();
-            preparePrivateAssetDirectory(assets, f.modPath, f.assetDirectory, std::to_string(f.sku), f.assetAliases);
-            messages.push_back("Custom assets " + f.name + ": " + std::to_string(assets.members.size() - before) + " file(s) mounted privately from its mod folder");
-            return false;
-        } catch (const std::exception& error) {
-            messages.push_back("Custom assets " + f.name + ": REJECTED: " + error.what()); return true;
-        }
-    });
-}
 }

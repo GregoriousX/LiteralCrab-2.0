@@ -318,6 +318,24 @@ int main() {
     const std::string limitsSource =
         "ToyBoxLimits={SystemRam=101,GPUSkinHeap=11,GPURam=51,AnimationHeaders=13,"
         "GraphicsPrims=9,Performance=31,Network=7,Other=123}\nreturn 'kept',nil,42";
+    {
+        const auto examples = fs::path(LITERALCRAB_TEST_ROOT) / "meter-example";
+        fs::create_directories(examples / "example");
+        fs::copy(fs::path(LITERALCRAB_SOURCE) / "examples/mods/example", examples / "example",
+                 fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+        write(examples / "example/user.ini", "[Mod]\nEnabled=1\n");
+        CHECK(configure(api, Index::load(examples, messages), &capture, false));
+        for (const char* name : {"@GameDB/Core/ToyBoxStats_Limits.lua", ""}) {
+            const auto start = logText.size();
+            lua_State* bare = luaL_newstate();
+            CHECK(run(bare, limitsSource, name, 3) == 0);
+            CHECK(logText.find("Toy Box meter SystemRam=101", start) != std::string::npos);
+            lua_getglobal(bare, "ToyBoxLimits");
+            lua_getfield(bare, -1, "SystemRam");
+            CHECK(lua_tonumber(bare, -1) == 101);
+            lua_close(bare);
+        }
+    }
     const auto runLimits = [&](std::string_view source, const char* name, double scale,
                                std::string_view beforePatch = {}) {
         Index limitsIndex;
@@ -390,11 +408,12 @@ int main() {
     // [Display] ShowWholeCity: single-screen region culling off in both New York masters.
     {
         Index off;
-        crabe::di2::addCityView(off, false);
+        crabe::di2::addCityView(off, true, false);
+        crabe::di2::addCityView(off, false, true);
         CHECK(off.empty() && off.mods.empty());
         const auto runCity = [&](std::string_view source, const char* name) {
             Index city;
-            crabe::di2::addCityView(city, true);
+            crabe::di2::addCityView(city, true, true);
             CHECK(!city.empty());
             CHECK(configure(api, std::move(city), &capture, false));
             lua_State* bare = luaL_newstate();

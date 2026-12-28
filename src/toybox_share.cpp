@@ -217,6 +217,7 @@ namespace {
     // Listings of the save folder in progress, by find handle.
     struct Scan {
         HANDLE handle{};
+        std::string folder;
         std::shared_ptr<const Library> library;
         std::vector<std::string> real;  // Names the folder really has.
         std::size_t next{};
@@ -224,10 +225,12 @@ namespace {
     };
     std::mutex scanLock;
     std::vector<Scan> scans;
+    // Lua receives slot numbers only. Use the profile whose native listing just finished.
+    std::string catalogueFolder;
 
     bool isSaveListing(const char* pattern) {
         const auto length = pattern ? std::strlen(pattern) : 0;
-        if (length < 24 || length - 3 >= sizeof(saveFolder)) return false;
+        if (length < 24 || length >= MAX_PATH) return false;
         char normalized[MAX_PATH]{};
         std::memcpy(normalized,pattern,length);
         for (std::size_t i=0;i<length;++i) if (normalized[i]=='/') normalized[i]='\\';
@@ -274,6 +277,7 @@ namespace {
         }
         Scan scan;
         scan.handle = handle;
+        scan.folder.assign(pattern, std::strlen(pattern) - 3);
         scan.library = current();
         if (!scan.library || scan.library->empty()) return handle;
         static std::atomic<unsigned> noted{};
@@ -299,6 +303,7 @@ namespace {
                 return TRUE;
             }
             if (GetLastError() != ERROR_NO_MORE_FILES) return FALSE;
+            catalogueFolder = scan->folder;
             scan->appending = true;
         }
         const auto& list = *scan->library;
@@ -409,6 +414,11 @@ void bindToyBoxCatalogue(const mods::LuaApi& api) {
 int __cdecl toyBoxCatalogue(lua_State* state) {
     try {
         std::size_t length{};
+        std::string folder;
+        {
+            std::lock_guard guard(scanLock);
+            folder = catalogueFolder;
+        }
         const auto target=catalogueApi.toLString(state,1,&length);
         if (target && std::string_view(target,length)=="imported") {
             // Ordinary save lists ask whether a native set is an imported Toy Box. A real file
@@ -419,7 +429,7 @@ int __cdecl toyBoxCatalogue(lua_State* state) {
             const auto snapshot=current();
             const bool owned=text && end==text+length && slot>=firstVirtualSlot && snapshot &&
                 slot-firstVirtualSlot<snapshot->size() &&
-                !(saveFolderKnown.load(std::memory_order_acquire) && nativeSlotExists(slot,saveFolder));
+                (folder.empty() || !nativeSlotExists(slot,folder));
             const std::string_view source=owned ? "return true" : "return false";
             if (catalogueApi.loadBuffer(state,source.data(),source.size(),"=LiteralCrab Toy Box slot")) return 0;
             if (catalogueApi.pcall(state,0,1,0)) return 0;
@@ -432,7 +442,7 @@ int __cdecl toyBoxCatalogue(lua_State* state) {
             const auto& box=(*snapshot)[i];
             if (box.online!=online || isHidden(box.signature)) continue;
             const auto slot=firstVirtualSlot+static_cast<unsigned>(i);
-            if (saveFolderKnown.load(std::memory_order_acquire) && nativeSlotExists(slot,saveFolder)) continue;
+            if (!folder.empty() && nativeSlotExists(slot,folder)) continue;
             source+="{name="+mods::luaQuote(box.name)+",slotset="+std::to_string(slot)+"},";
         }
         source+="}";

@@ -1,4 +1,5 @@
--- Example only: target a real DI2 chunk in mod.ini before enabling.
-local result, options, log, environment = ...
-log("loaded " .. options.Label)
--- Modify result or a known table in environment after checking its type.
+local _, options, log, environment = ...
+local limits = rawget(environment, "ToyBoxLimits")
+if type(limits) == "table" and type(limits.SystemRam) == "number" then
+    log(options.Label .. " SystemRam=" .. tostring(limits.SystemRam))
+end

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "characters/custom_characters.hpp"
-#include "characters/character_assets.hpp"
 #include "characters/character_mods.hpp"
 #include "characters/character_builder.hpp"
 #include "characters/text_lookup_profile.hpp"
@@ -52,9 +51,7 @@ std::vector<CustomFigure> prepareCustomCharacterMods(HMODULE host, const mods::I
         return figures;
     }
     const auto started = GetTickCount64();
-    prepareCustomAssetDirectories(assets, figures, messages);
     prepareCustomCharacters(assets, gameAssets, everyWorld, figures, messages);
-    prepareCustomCharacterPictures(assets, gameAssets, figures, messages);
     messages.push_back("Custom characters: " + std::to_string(figures.size()) + " prepared in " + std::to_string(GetTickCount64() - started) + " ms.");
     return figures;
 }

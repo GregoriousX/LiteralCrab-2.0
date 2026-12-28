@@ -2,6 +2,16 @@
 
 This guide covers LiteralCrab 2.0 for **Disney Infinity 2.0 Gold Edition on Windows**. Edit `LiteralCrab.ini` beside the ASI while the game is closed. Restart after changing it. Use `1` for enabled and `0` for disabled switches.
 
+## Starting points
+
+- **Default desktop setup.** Borderless, 120 FPS, automatic VSync. Choose the render resolution in the game menu.
+- **Lower GPU load.** Try `FrameLimit=60` with native distances. If FPS still drops in New York, check `ShowWholeCity=0` before changing resolution.
+- **Ultrawide.** Keep `FixFOV=1`, `FixUIAspect=1` and `ScaleMouse=1`. Check the pointer at both edges of a menu.
+
+See [all INI keys](configuration.md) and [loading and frame-time tests](performance.md).
+
+**Polski.** Zacznij od trybu bez ramek, 120 FPS i automatycznego VSync. Dla niższego obciążenia sprawdź `FrameLimit=60`, fabryczne zasięgi i `ShowWholeCity=0`. Na szerokim monitorze zostaw `FixFOV=1`, `FixUIAspect=1` i `ScaleMouse=1`. Ustaw rozdzielczość w grze i sprawdź kursor przy krawędziach menu.
+
 ## Default display configuration
 
 ```ini
@@ -15,6 +25,13 @@ FixFOV=1
 FixUIAspect=1
 FrameLimit=120
 VSync=auto
+DetailDistance=default
+ShowWholeCity=0
+PropDistance=default
+TrafficDistance=default
+ParkedCarDistance=default
+MessageBudget=3
+SleeplessWindow=0
 ScaleMouse=1
 Diagnostics=0
 

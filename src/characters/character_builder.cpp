@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "characters/character_builder.hpp"
+#include "characters/character_export.hpp"
 #include "characters/character_model.hpp"
+#include "characters/character_mods.hpp"
 #include "character_avatar_types.hpp"
 #include <windows.h>
 #include <algorithm>
@@ -85,13 +87,28 @@ struct Figure {
     std::string gateway, actor, dnaPath, mask, model;
     const Table* dna{};
 };
+// A car avatar drives itself: it has the avatar gadget and the controls, but no tools.
+bool carForm(const Table& dna) {
+    if (lower(string(dna, {"AgentGadgets", "AnimTree", "AnimTreeProjectFile"})) != "car.animtreeproject") return false;
+    for (const auto* gadget : {"Avatar", "ControlMapper", "ToyBoxVehicleData"}) if (!data::path(dna, {"AgentGadgets", gadget})) return false;
+    return true;
+}
+bool avatarRow(const NativeActor& row) { return row.type == "Avatar" || (row.type == "Vehicle" && row.subType == "AvatarCar"); }
+// Copies what the target does not have at all; its own values always stay.
+void fillMissing(Table& target, const Table& from) {
+    for (const auto& [key, value] : from.fields) {
+        const auto found = target.fields.find(key);
+        if (found == target.fields.end()) target.fields[key] = copy(value);
+        else if (found->second.isTable() && value.isTable() && !isList(value)) fillMissing(*found->second.table, *value.table);
+    }
+}
 Figure stock(NativeCatalog& catalog, std::string_view gateway) {
     const auto* actor = catalog.actorIn("toybox", gateway);
-    if (!actor || actor->type != "Avatar" || actor->dna.empty()) throw std::runtime_error("shipped figure has no Toy Box actor: " + std::string(gateway));
+    if (!actor || !avatarRow(*actor) || actor->dna.empty()) throw std::runtime_error("shipped figure has no Toy Box actor: " + std::string(gateway));
     Figure result{std::string(gateway), lower(gateway), actor->dna, {}, {}, &dnaTable(catalog, actor->dna)};
     result.mask = string(*result.dna, {"AgentGadgets", "Identification", "ActorTypeMask"});
     result.model = string(*result.dna, {"AgentGadgets", "EntityInstance", "ModelName"});
-    if (result.mask.empty() || result.model.empty() || !playerForm(*result.dna))
+    if (result.mask.empty() || result.model.empty() || !(playerForm(*result.dna) || carForm(*result.dna)))
         throw std::runtime_error("shipped figure cannot be a template: " + std::string(gateway));
     return result;
 }
@@ -114,14 +131,16 @@ public:
         everyWorld(allWorlds), messages(log) {}
 
     void run() {
+        checkMaterials();
         resolveSource();
         chooseTemplate();
         chooseBody();
         buildModel();
-        buildTools();
+        if (car) carKit(); else buildTools();
         buildSkills();
         buildDna();
         buildRows();
+        if (f.exportAssets) exportFiles();
     }
 private:
     NativeCatalog& catalog;
@@ -136,7 +155,7 @@ private:
     Table ownedSource;
     const Table* source{};       // The source character's DNA.
     std::string sourceModel;
-    bool player{}, biped{}, ownBody{};
+    bool player{}, biped{}, ownBody{}, car{};
     Figure base;                 // The template.
     Figure animator;             // Whose animations fill the gaps.
     PlayerModel built;
@@ -144,11 +163,28 @@ private:
     const Table* kit{};          // DNA that names the starting tools and sound bank.
     std::vector<std::string> toolFiles, toolActors, munitionIncludes, startTools;
     bool privateMunitions{};
+    std::string treeFile;
 
     void note(const std::string& message) { messages.push_back("Custom character " + f.name + ": " + message); }
     std::string file(const char* suffix) const { return "gamedb/core/" + lower(f.gateway) + suffix + ".lua"; }
     std::string prefix() const { return f.gateway + "_"; }
 
+    // A material names its shader. One the game does not have, such as a shader of Disney Infinity
+    // 1.0, must not reach the renderer.
+    void checkMaterials() {
+        for (const auto& [from, to] : f.assetAliases) if (from.ends_with(".mtb"))
+            for (const auto& shader : bundleShaders(catalog.read(to)))
+                if (!catalog.exists("shaders/" + shader + ".shd"))
+                    throw std::runtime_error(from + " uses a shader this game does not have (" + shader + "), as files of another game do. Remove that model from " +
+                        f.assetDirectory + " to use the one of the game");
+    }
+    // A tool whose object no longer exists in 2.0, such as the blaster of the Zurg boss.
+    bool deadTool(const std::string& id) {
+        std::string where;
+        const auto* row = toolRow("Tools", id, where);
+        const auto actor = row && row->isTable() ? splitList(row->table->text("Actor")) : std::vector<std::string>{};
+        return !actor.empty() && std::none_of(actor.begin(), actor.end(), [&](const auto& name) { std::string file_; return toolRow("Actors", name, file_) != nullptr; });
+    }
     void resolveSource() {
         if (g.sourceDna.empty()) {
             sourceRow = catalog.actor(g.sourceActor);
@@ -171,13 +207,14 @@ private:
         catch (const std::exception& error) { throw std::runtime_error("cannot use the source DNA " + g.sourceDna + ": " + error.what()); }
         sourceModel = string(*source, {"AgentGadgets", "EntityInstance", "ModelName"});
         if (sourceModel.find('/') == std::string::npos) throw std::runtime_error("the source character has no model of its own");
-        player = playerForm(*source);
+        car = carForm(*source);
+        player = car || playerForm(*source);
         biped = bipedTree(*source);
         const auto model = inspectModel(catalog, customAssetPath(f, sourceModel));
         if (!model.scene) throw std::runtime_error("the source model has no mesh: " + sourceModel);
         // A humanoid on its own animation tree, such as a mission giver, still has the player
         // skeleton, so the player animations drive it.
-        if (!biped && bipedSkeleton(model)) {
+        if (!car && !biped && bipedSkeleton(model)) {
             biped = true;
             note("the source uses its own animation tree, but its model has the player skeleton");
         }
@@ -185,8 +222,19 @@ private:
             f.icon = ownIcon();
             if (f.icon.empty()) f.icon = "ui/icons/hud_playericons_default";
         }
-        if (!biped) throw std::runtime_error("only two-legged characters with the player skeleton can be converted; this model lacks it");
-        if (g.templateFigure.empty() && !templateFigure(f.baseCharacter)) nearestTemplate(model);
+        if (!car && !biped) throw std::runtime_error("only cars that have player controls and two-legged characters with the player skeleton can be converted; "
+            "this source is neither");
+        if (car && !(sourceRow && avatarRow(*sourceRow))) throw std::runtime_error("a car needs its own playable actor as Source, for example av_cars_finn");
+        for (const auto* name : {&g.templateFigure, &g.animationTemplate})
+            if (!name->empty() && carFigure(*name) != car)
+                throw std::runtime_error(car ? "the source is a car, so Template must be one too, for example AV_Holly: " + *name :
+                    "the source is no car, so Template must be a two-legged figure, for example AV_Buzz: " + *name);
+        if (g.templateFigure.empty() && !(car ? carFigure(f.baseCharacter) : templateFigure(f.baseCharacter))) {
+            if (car) {
+                g.templateFigure = "AV_Holly";
+                note("Template AV_Holly (the default for cars); set Template to override");
+            } else nearestTemplate(model);
+        }
     }
     // A player model shares most animation files with its class. Any other model takes the figure
     // whose skeleton is closest to its own, because animations are played as they are.
@@ -248,13 +296,26 @@ private:
         note(ownBody ? "uses its own player body" : base.gateway + "'s player body with the model and voice of " + g.sourceDna);
     }
 
+    void exportFiles() {
+        ExportSource files;
+        files.model = lower(sourceModel);
+        const auto mesh = inspectModel(catalog, files.model).mesh;  // The shipped one, not the author's.
+        files.mesh = mesh.substr(0, mesh.rfind('.'));
+        files.dna = source;
+        files.treeFile = treeFile;
+        files.toolFiles = toolFiles;
+        if (!car) files.toolFiles.push_back(std::string(sharedToolFile));
+        exportCharacterFiles(catalog, f, files, messages);
+    }
     void buildModel() {
-        const auto mode = g.animations == AnimationMode::Auto && !same(animator.gateway, base.gateway) ? AnimationMode::Template : g.animations;
+        // A car keeps its own model and animations: wheels and body differ from car to car.
+        const auto mode = car && g.animations == AnimationMode::Auto ? AnimationMode::Source : g.animations == AnimationMode::Auto && !same(animator.gateway, base.gateway) ? AnimationMode::Template : g.animations;
         built = preparePlayerModel(catalog, assets, std::to_string(f.sku), sourceModel, animator.model, mode, f.assetAliases);
         if (built.mode == AnimationMode::Template)
             note("model " + sourceModel + " uses " + animator.gateway + "'s animations (" + std::to_string(built.files) + " files)");
-        else if (built.mode == AnimationMode::Complete)
+        else if (built.mode == AnimationMode::Complete && built.addedAliases)
             note("model " + sourceModel + " gained " + std::to_string(built.addedAliases) + " animation(s) from " + animator.gateway);
+        else if (!f.assetAliases.empty() && built.files) note("model " + sourceModel + " with its own animations and the files of your mod");
         else if (built.channelsDiffer) note("the model keeps its own animation layout; it must supply every player animation itself");
     }
 
@@ -309,6 +370,10 @@ private:
 
     void buildTools() {
         const auto& index = catalog.tools();
+        for (auto& id : g.start) if (!id.empty() && index.tool(id) && deadTool(id)) {
+            note(id + " has no parts left in 2.0 and is ignored; the character keeps its usual starting tool");
+            id.clear();
+        }
         const ToolSetInfo* set{};
         // Whose kit: InventorySource, the source's own, or the template's.
         if (!g.inventorySource.empty()) {
@@ -481,6 +546,14 @@ private:
         note("tools of " + set->name + (own.empty() ? "" : " and " + std::to_string(own.size()) + " own tool(s)") + "; starts with " + started);
     }
 
+    // Cars have no tool set. Their weapons come with pickups and the skill tree.
+    void carKit() {
+        kitFigure = base;
+        kit = source;
+        const bool asked = !g.inventorySource.empty() || !g.inventoryExclude.empty() || !g.tools.empty() || !g.toolOverlay.empty() || g.aimOffset ||
+            std::any_of(g.start.begin(), g.start.end(), [](const auto& name) { return !name.empty(); });
+        note(asked ? "cars have no tools: Item, Prop, Ability, Tools, Inventory, AimOffset and ToolData settings are ignored" : "a car, without tools");
+    }
     void buildSkills() {
         std::string name = g.skillTree;
         std::string hero = kitFigure.gateway;
@@ -494,6 +567,7 @@ private:
         }
         const auto path = "gamedb/core/" + lower(name) + ".lua";
         if (!catalog.exists(path)) throw std::runtime_error("the game has no skill tree named " + name);
+        treeFile = path;
         const auto* native = catalog.chunk(path).table("ProgressionTable");
         if (!native || !native->table("ProgressionGrid") || !native->table("Upgrades")) throw std::runtime_error("unsupported skill tree: " + name);
         Value nativeValue; nativeValue.type = Value::Type::Table; nativeValue.table = std::make_shared<Table>(*native);
@@ -610,7 +684,7 @@ private:
     }
     bool knownAttribute(const std::string& attribute) {
         std::vector<std::string> files{"gamedb/core/commonupgrades.lua"};
-        for (const auto& figure : stockFigures()) if (figure.biped) try {
+        for (const auto& figure : stockFigures()) if (figure.biped || carFigure(figure.gateway)) try {
             files.push_back("gamedb/core/" + lower(string(*stock(catalog, figure.gateway).dna, {"AgentGadgets", "Progression", "FileName"})) + ".lua");
         } catch (const std::exception&) { /* No tree. */ }
         for (const auto& path : files) try {
@@ -656,12 +730,16 @@ private:
             }
         }
         identity.fields["Name"] = text(f.gateway);
+        // Unfinished cars lack the breaking apart, damage and dialog parts of the finished ones.
+        if (car) fillMissing(root, *base.dna);
         // Weapon and combat sounds belong to the tools' owner.
         if (const auto bank = !g.audio.empty() ? g.audio : string(*kit, {"AgentGadgets", "Identification", "LoadAudio"}); !bank.empty())
             identity.fields["LoadAudio"] = text(bank);
-        auto& tools = gadgets.fields["ToolSetManager"] = table();
-        tools.table->fields["ToolSet"] = text(g.toolSet);
-        for (std::size_t i = 0; i < startTools.size(); ++i) tools.table->fields["AutoStartTool" + std::to_string(i + 1)] = text(startTools[i]);
+        if (!car) {
+            auto& tools = gadgets.fields["ToolSetManager"] = table();
+            tools.table->fields["ToolSet"] = text(g.toolSet);
+            for (std::size_t i = 0; i < startTools.size(); ++i) tools.table->fields["AutoStartTool" + std::to_string(i + 1)] = text(startTools[i]);
+        }
         auto& progression = gadgets.fields["Progression"] = table();
         progression.table->fields["FileName"] = text(g.treeName);
         child(gadgets, "Avatar").fields["iconName"] = text(f.hudIcon);
@@ -671,9 +749,9 @@ private:
         if (overrides.empty()) tree.fields.erase("OverrideFile"); else tree.fields["OverrideFile"] = text(overrides);
         // Vehicle pads of the story play sets act only for characters with this gadget. Every 2.0
         // figure has it; the pads keep their own locks.
-        if (!data::path(root, {"AgentGadgets", "SummonMount"}))
+        if (!car && !data::path(root, {"AgentGadgets", "SummonMount"}))
             if (const auto* mounts = data::path(*stock(catalog, "AVG_CaptainAmerica").dna, {"AgentGadgets", "SummonMount"})) gadgets.fields["SummonMount"] = copy(*mounts);
-        if (g.aimOffset) {
+        if (g.aimOffset && !car) {
             auto offset = table();
             for (unsigned i = 0; i < 3; ++i) offset.table->indices[i + 1.0] = number((*g.aimOffset)[i]);
             child(gadgets, "TargetMode").fields["TargetingNormalOffset"] = std::move(offset);
@@ -704,7 +782,7 @@ private:
 
     void buildRows() {
         // The character's rows start as a copy of the figure whose body it uses.
-        const bool ownRow = ownBody && sourceRow && sourceRow->type == "Avatar" && catalog.dependencies("toybox", sourceRow->name);
+        const bool ownRow = ownBody && sourceRow && avatarRow(*sourceRow) && catalog.dependencies("toybox", sourceRow->name);
         const auto& bodyName = ownRow ? sourceRow->name : base.actor;
         std::vector<std::string> worlds{"toybox"};
         if (!everyWorld) for (const auto& world : splitList(f.playset)) worlds.push_back(lower(world));
@@ -749,6 +827,7 @@ private:
             if (sourceRow && built.mode != AnimationMode::Template) take(catalog.dependencies(sourceRow->list, sourceRow->name), true);
             if (built.mode != AnimationMode::Source) take(catalog.dependencies("toybox", animator.actor), true);
             if (kitFigure.dna) take(catalog.dependencies("toybox", kitFigure.actor), true);
+            if (car) carParts(files, includes, world);
             for (const auto& key : toolActors)
                 if (catalog.mapped(world, "Actor", key)) appendUnique(includes, key + "|Actor");
                 else note("tool actor " + key + " is unavailable in " + world);
@@ -767,23 +846,47 @@ private:
             // The source's voice bank, when the tools bring another one.
             if (const auto voice = string(*source, {"AgentGadgets", "Identification", "LoadAudio"}); !voice.empty() &&
                 !same(voice, string(dna, {"AgentGadgets", "Identification", "LoadAudio"})) && soundBank(voice)) appendUnique(files, "Audio|" + lower(voice) + ".fev");
-            for (const auto& item : g.preloadFiles) appendUnique(files, customAssetPath(f, item));
+            for (auto item : g.preloadFiles) {
+                const auto bar = item.find('|');
+                const auto kind = lower(item.substr(0, bar));
+                // 1.0 wrote choreographies with their folders, 2.0 by name.
+                if (kind == "cho" && lower(item).starts_with("cho|choreographies/")) item = "Cho|" + item.substr(item.rfind('/') + 1);
+                if (kind == "audio" && !soundBank(withoutExtension(item.substr(bar + 1)))) {
+                    if (world == "toybox") note("PreloadFiles: the game has no sound bank " + item.substr(bar + 1) + "; ignored");
+                    continue;
+                }
+                appendUnique(files, customAssetPath(f, item));
+            }
             appendUnique(files, "GameDB|gamedb/core/" + lower(g.treeName) + ".lua|1|progression");
             for (const auto& path : toolFiles) appendUnique(files, "GameDB|" + path + "|1|toolset");
-            appendUnique(files, "GameDB|" + file("_toolset") + "|1|toolset");
+            if (!car) appendUnique(files, "GameDB|" + file("_toolset") + "|1|toolset");
             if (privateMunitions) appendUnique(files, "GameDB|" + file("_munitions") + "|1|munitions");
 
             auto actor = table();
             actor.table->fields["Name"] = text(lower(f.actor));
-            actor.table->fields["Type"] = text("Avatar");
+            actor.table->fields["Type"] = text(car ? row->type : "Avatar");
             if (!row->subType.empty()) actor.table->fields["SubType"] = text(row->subType);
             // modelDef would dress the figure in the copied figure's outfit.
-            actor.table->fields["Parms"] = text("DNAFile=" + g.dnaPath);
+            actor.table->fields["Parms"] = text("DNAFile=" + g.dnaPath + (car ? paint(row->parms) : ""));
             auto dependencies = table();
             dependencies.table->fields["Files"] = list(files);
             dependencies.table->fields["Includes"] = list(includes);
             g.rows.push_back({world, data::literal(actor), data::literal(dependencies)});
         }
+    }
+    // What the finished template car loads and an unfinished one lacks: weapons, trailer, tow chain.
+    void carParts(std::vector<std::string>& files, std::vector<std::string>& includes, const std::string& world) {
+        const auto* needs = catalog.dependencies("toybox", base.actor);
+        for (const auto& item : strings(needs, "Files")) if (lower(item).starts_with("cho|") && lower(item).find("lights_") == std::string::npos) appendUnique(files, item);
+        for (const auto& item : strings(needs, "Includes")) {
+            const auto bar = item.rfind('|');
+            if (bar != std::string::npos && catalog.mapped(world, item.substr(bar + 1), item.substr(0, bar))) appendUnique(includes, item);
+        }
+    }
+    // McQueen's paint is part of his actor row.
+    static std::string paint(const std::string& parms) {
+        const auto at = parms.find("modelDef=");
+        return at == std::string::npos ? std::string{} : "; " + parms.substr(at, parms.find(';', at) - at) + ";";
     }
     bool soundBank(const std::string& name) {
         const auto path = "sound/" + lower(name) + ".fev";
@@ -835,16 +938,23 @@ void prepareCustomCharacters(mods::AssetIndex& assets, const std::wstring& gameA
     StockModels models;
     std::erase_if(figures, [&](CustomFigure& f) {
         // A figure that fails half way must leave nothing behind.
-        const auto members = assets.members;
-        const auto redirects = assets.redirects;
+        auto members = assets.members;
+        auto redirects = assets.redirects;
+        bool picture = false;
         try {
+            if (!f.assetDirectory.empty()) {
+                preparePrivateAssetDirectory(assets, f.modPath, f.assetDirectory, std::to_string(f.sku), f.assetAliases);
+                messages.push_back("Custom assets " + f.name + ": " + std::to_string(assets.members.size() - members.size()) + " file(s) mounted privately from its mod folder");
+            }
             Builder(catalog, assets, models, f, everyWorld, messages).run();
+            picture = true;
+            prepareCustomCharacterPictures(assets, catalog, f, messages);
             messages.push_back("Custom character " + f.name + ": ready");
             return false;
         } catch (const std::exception& error) {
-            assets.members = members;
-            assets.redirects = redirects;
-            messages.push_back("Custom character " + f.name + ": REJECTED: " + error.what());
+            assets.members.swap(members);
+            assets.redirects.swap(redirects);
+            messages.push_back("Custom character " + f.name + (picture ? ": REJECTED picture: " : ": REJECTED: ") + error.what());
             return true;
         }
     });

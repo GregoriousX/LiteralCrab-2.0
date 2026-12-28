@@ -188,6 +188,16 @@ int main() {
         check(savedList("local")=="1@0,301@1/2","catalogue instances still receive imported native sets");
         check(savedList("",true)=="1@0/1","GameLoad target also filters the shared save-list base class");
     }
+    write(secondFolder/"SRR301B","second profile real save");
+    write(secondFolder/"EHRR301","second profile header");
+    const auto secondReal = listing((secondFolder/"*.*").string());
+    check(secondReal.count("SRR301B") && !secondReal.count("SRR301A"),"second profile owns slot 301");
+    check(catalogueCount("local")==0,"second profile collision hides the import");
+    if (const auto ordinary=savedList(""); ordinary!="skip")
+        check(ordinary=="1@0,301@1/2","second profile keeps its real save in the menu");
+    check(listing(pattern).count("SRR301A") && catalogueCount("local")==1,"switching back restores the import");
+    if (const auto ordinary=savedList(""); ordinary!="skip")
+        check(ordinary=="1@0/1","first profile still filters the imported slot");
 #endif
     check(deleteFile((folder/"SRR301A").string().c_str()),"delete hides the virtual box");
     check(deleteFile((folder/"SHRR301A").string().c_str()),"native multi-file deletion remains successful after hiding");

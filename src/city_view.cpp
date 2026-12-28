@@ -12,8 +12,8 @@
 #include <string>
 
 namespace crabe::di2 {
-void addCityView(mods::Index& index, bool enabled) {
-    if (!enabled) return;
+void addCityView(mods::Index& index, bool modsEnabled, bool enabled) {
+    if (!modsEnabled || !enabled) return;
     index.addBuiltinPatch({"zonelist.lua", "contains:VisCullingParms"}, "city_view", R"lua(
 local first, options, log, environment = ...
 local function zonesFrom(root)

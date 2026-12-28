@@ -4,21 +4,35 @@ import configparser
 import re
 
 root = Path(__file__).resolve().parents[1]
-documents = [root / 'README.md'] + [root / 'docs' / name for name in (
+documents = [root / 'README.md', root / 'CHANGELOG.md'] + [root / 'docs' / name for name in (
     'graphics-settings.md', 'character-freedom.md', 'modding.md', 'custom-characters.md',
-    'toybox-limits.md', 'toyboxes.md')]
+    'custom-characters-reference.md', 'character-sources.md',
+    'toybox-limits.md', 'toyboxes.md', 'configuration.md', 'draw-distance.md',
+    'di1-compatibility.md', 'faq.md', 'performance.md', 'troubleshooting.md')]
 for path in documents:
     text = path.read_text(encoding='utf-8')
     assert text.startswith('# '), path
     assert not re.search(r'(?<![A-Za-z])[A-Za-z]:[\\/]|AppData|ava-games|WII_U', text), path
     for target in re.findall(r'\]\(([^)]+)\)', text):
-        if '://' in target or target.startswith('#'):
+        if '://' in target:
             continue
-        target = target.split('#', 1)[0]
-        assert (path.parent / target).is_file(), (path, target)
+        name, _, anchor = target.partition('#')
+        destination = path.parent / name if name else path
+        assert destination.is_file(), (path, target)
+        if anchor:
+            headings = re.findall(r'^#+ (.+)$', destination.read_text(encoding='utf-8'), re.M)
+            ids = {re.sub(r'[^\w -]', '', h.lower()).replace(' ', '-') for h in headings}
+            assert anchor in ids, (path, target)
 
 ini = configparser.ConfigParser()
+ini.optionxform = str
 ini.read(root / 'LiteralCrab.ini', encoding='utf-8')
+guide = (root / 'docs/configuration.md').read_text(encoding='utf-8')
+for section in ini.sections():
+    table = guide.split(f'## {section}\n', 1)[1].split('\n## ', 1)[0]
+    for key, value in ini[section].items():
+        default = f'`{value}`' if value else 'empty / puste'
+        assert f'| `{key}` | {default} |' in table, (section, key, value)
 assert ini['Camera']['ReturnDelay'] == 'default'
 assert ini['Controller']['SwapXY'] == '0'
 assert ini['Gameplay']['CharactersInAnyPlayset'] == '0'
@@ -26,7 +40,9 @@ assert ini['Gameplay']['UnlockSkillsKey'] == 'off'
 assert ini['Startup']['SkipEmptyControllerSearch'] == '1'
 assert ini['ToyBoxes']['Enabled'] == '0' and ini['ToyBoxes']['Servers'] == ''
 assert ini['ToyBox']['LimitScale'] == '1'
-assert 'Lucas Lhomme' in documents[0].read_text(encoding='utf-8')
+readme = documents[0].read_text(encoding='utf-8')
+assert 'github.com/LucasLhomme/CrabeLoader' in readme and '(NOTICE.txt)' in readme
+assert 'CrabeLoader' in (root / 'NOTICE.txt').read_text(encoding='utf-8')
 for name in ('CMakeLists.txt', 'tests/signatures.cpp', 'tests/character_particles.cpp'):
     assert not re.search(r'(?<![A-Za-z])[A-Za-z]:[\\/]', (root / name).read_text(encoding='utf-8')), name
 for name in ('mod_index', 'asset_mods', 'lua_mods', 'toyboxes', 'toybox_share'):

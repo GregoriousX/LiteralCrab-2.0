@@ -160,7 +160,8 @@ std::string dataFile(const std::wstring& modPath, const std::string& relative, s
     return source;
 }
 
-void checkKeys(const Fields& fields, std::initializer_list<std::string_view> known, const char* where) {
+// Unknown keys are refused. Settings of the Disney Infinity 1.0 loader are only reported, so its mods can be tried.
+void checkKeys(const Fields& fields, std::initializer_list<std::string_view> known, const char* where, std::string& old) {
     // Settings of the Disney Infinity 1.0 loader whose job DI2's Lua tool tables do.
     constexpr std::string_view di1Only[] = {"itemcontrolsource", "propcontrolsource", "itemdisplayname", "propdisplayname",
         "abilitydisplayname", "itemweaponsource", "itemtooldna", "itemtoolscript", "itemprojectileradius", "itemprojectilespeed",
@@ -169,15 +170,18 @@ void checkKeys(const Fields& fields, std::initializer_list<std::string_view> kno
         const auto key = lower(name);
         if (std::find(known.begin(), known.end(), key) != known.end()) continue;
         if (std::find(std::begin(di1Only), std::end(di1Only), key) != std::end(di1Only))
-            throw std::runtime_error(name + " is a Disney Infinity 1.0 setting; in 2.0 describe the tool in a ToolData file");
+        {
+            old += (old.empty() ? "" : ", ") + name;
+            continue;
+        }
         throw std::runtime_error(std::string("unknown ") + where + " key: " + name);
     }
 }
 
-CustomGameplay gameplaySection(const std::wstring& file, const std::string& source) {
+CustomGameplay gameplaySection(const std::wstring& file, const std::string& source, std::string& old) {
     const auto fields = section(file, L"Character.Gameplay");
     checkKeys(fields, {"item", "prop", "jumpmode", "powerup", "ability", "ability2", "inventorysource", "inventoryexclude", "tools",
-        "skilltree", "audio", "aimoffset", "preloadactors", "preloadincludes", "preloadfiles"}, "Character.Gameplay");
+        "skilltree", "audio", "aimoffset", "preloadactors", "preloadincludes", "preloadfiles"}, "Character.Gameplay", old);
     CustomGameplay result;
     if (source.empty()) {
         if (!fields.empty() || !section(file, L"Character.Stats").empty())
@@ -460,6 +464,12 @@ bool templateFigure(std::string_view gateway) {
     return figure && figure->biped;
 }
 
+bool carFigure(std::string_view gateway) {
+    for (const std::string_view name : {"AV_McQueen", "AV_Mater", "AV_Cars_Francesco", "AV_Holly", "AV_McQueenInfinite"})
+        if (lower(name) == lower(gateway)) return true;
+    return false;
+}
+
 std::vector<CustomFigure> loadCustomFigures(const std::vector<mods::Mod>& mods, std::vector<std::string>& messages) {
     std::vector<CustomFigure> result;
     std::set<std::uint32_t> skus;
@@ -475,7 +485,7 @@ std::vector<CustomFigure> loadCustomFigures(const std::vector<mods::Mod>& mods, 
                 bool known{};
                 for (const std::string_view setting : {"skuid", "name", "gateway", "actor", "basecharacter", "displayname", "description",
                     "icon", "playset", "assetdirectory", "source", "template", "body", "animations", "animationtemplate", "dna",
-                    "dnascript", "tooldata", "skilldata", "series", "portalposition"}) known = known || key == setting;
+                    "dnascript", "tooldata", "skilldata", "series", "portalposition", "exportassets"}) known = known || key == setting;
                 if (key == "animationdonors") messages.push_back("Custom figure " + mod.folder +
                     ": AnimationDonors is not needed; every DI2 template has all shared animations");
                 else if (!known) messages.push_back("Custom figure " + mod.folder + ": unknown Character key ignored: " + name);
@@ -502,13 +512,17 @@ std::vector<CustomFigure> loadCustomFigures(const std::vector<mods::Mod>& mods, 
             figure.playset = playsets(get(fields, "playset"));
             const auto source = get(fields, "source");
             if (source.empty()) throw std::runtime_error("Source must name a native actor or a .dnax file");
-            figure.gameplay = gameplaySection(file, source);
+            std::string old;
+            figure.gameplay = gameplaySection(file, source, old);
+            if (!old.empty()) messages.push_back("Custom figure " + mod.folder + ": ignored settings of Disney Infinity 1.0: " + old + ". In 2.0 describe a tool in a ToolData file");
+            for (const auto* name : {L"Character.Audio", L"Character.Voice"}) if (!section(file, name).empty())
+                messages.push_back("Custom figure " + mod.folder + ": [" + utf8(name) + "] is not supported in 2.0 and is ignored");
             auto& gameplay = figure.gameplay;
             gameplay.templateFigure = get(fields, "template");
             gameplay.animationTemplate = get(fields, "animationtemplate");
             for (const auto* name : {&gameplay.templateFigure, &gameplay.animationTemplate})
-                if (!name->empty() && !templateFigure(*name))
-                    throw std::runtime_error("Template and AnimationTemplate must name a shipped two-legged figure, for example AV_Buzz: " + *name);
+                if (!name->empty() && !templateFigure(*name) && !carFigure(*name))
+                    throw std::runtime_error("Template and AnimationTemplate must name a shipped figure, for example AV_Buzz, or AV_Holly for a car: " + *name);
             gameplay.body = choice<BodyMode>(fields, "body", {{"auto", BodyMode::Auto}, {"source", BodyMode::Source}, {"template", BodyMode::Template}});
             gameplay.animations = choice<AnimationMode>(fields, "animations", {{"auto", AnimationMode::Auto},
                 {"source", AnimationMode::Source}, {"complete", AnimationMode::Complete}, {"template", AnimationMode::Template}});
@@ -522,9 +536,20 @@ std::vector<CustomFigure> loadCustomFigures(const std::vector<mods::Mod>& mods, 
                 figure.texts.push_back({key, text});
             }
             figure.assetDirectory = get(fields, "assetdirectory");
+            if (figure.assetDirectory.empty()) for (const auto* name : {"character-assets", "files"}) {
+                const std::string folder = name;
+                const auto flags = GetFileAttributesW((mod.path + L"\\" + std::wstring(folder.begin(), folder.end())).c_str());
+                if (flags == INVALID_FILE_ATTRIBUTES || !(flags & FILE_ATTRIBUTE_DIRECTORY)) continue;
+                figure.assetDirectory = folder;
+                messages.push_back("Custom figure " + mod.folder + ": using its folder " + folder + " (AssetDirectory is not set)");
+                break;
+            }
             if (!figure.assetDirectory.empty() && (!resourcePath(figure.assetDirectory) || lower(figure.assetDirectory) == "assets" ||
                 lower(figure.assetDirectory).starts_with("assets/") || figure.assetDirectory.front() == '.' || figure.assetDirectory.ends_with('/')))
                 throw std::runtime_error("AssetDirectory must be a relative mod folder outside the global assets folder");
+            const auto wanted = get(fields, "exportassets", "0");
+            if (wanted != "0" && wanted != "1") throw std::runtime_error("ExportAssets must be 0 or 1");
+            figure.exportAssets = wanted == "1";
             validate(figure);
             if (skus.contains(figure.sku) || names.contains(lower(figure.name)) || names.contains(lower(figure.gateway)))
                 throw std::runtime_error(std::string("duplicate SkuId, Name or Gateway") +

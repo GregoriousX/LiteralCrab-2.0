@@ -5,6 +5,7 @@
 // game's files.
 #include "characters/character_assets.hpp"
 #include "characters/character_builder.hpp"
+#include "characters/character_export.hpp"
 #include "characters/character_mods.hpp"
 #include "character_freedom_data.hpp"
 #include "characters/character_model.hpp"
@@ -56,6 +57,11 @@ static bool contains(const std::vector<std::string>& messages, std::string_view 
 }
 static void show(const std::vector<std::string>& messages) { for (const auto& message : messages) std::printf("    %s\n", message.c_str()); }
 
+// Written by an ordinary image program: 5x3 with transparency, and 4x4 with a palette.
+static const char PNG_RGBA[] = "\x89""\x50""\x4e""\x47""\x0d""\x0a""\x1a""\x0a""\x00""\x00""\x00""\x0d""\x49""\x48""\x44""\x52""\x00""\x00""\x00""\x05""\x00""\x00""\x00""\x03""\x08""\x06""\x00""\x00""\x00""\x5b""\x36""\xc5""\xf8""\x00""\x00""\x00""\x22""\x49""\x44""\x41""\x54""\x78""\xda""\x63""\x64""\x38""\xc1""\xc0""\xc0""\xf5""\x86""\xe1""\x3f""\xd7""\x1b""\x06""\x06""\x18""\x66""\x31""\x62""\x48""\x61""\xe0""\x62""\x60""\x40""\xc1""\x58""\x05""\x01""\x54""\xc0""\x07""\x25""\x88""\x8f""\x41""\xe7""\x00""\x00""\x00""\x00""\x49""\x45""\x4e""\x44""\xae""\x42""\x60""\x82""";
+static constexpr std::size_t PNG_RGBA_SIZE = 91;
+static const char PNG_PAL[] = "\x89""\x50""\x4e""\x47""\x0d""\x0a""\x1a""\x0a""\x00""\x00""\x00""\x0d""\x49""\x48""\x44""\x52""\x00""\x00""\x00""\x04""\x00""\x00""\x00""\x04""\x01""\x03""\x00""\x00""\x00""\x93""\x3f""\x0c""\x3d""\x00""\x00""\x00""\x03""\x50""\x4c""\x54""\x45""\xfa""\x00""\x0a""\xff""\xfc""\x22""\xc2""\x00""\x00""\x00""\x0b""\x49""\x44""\x41""\x54""\x78""\x9c""\x63""\x60""\x80""\x00""\x00""\x00""\x08""\x00""\x01""\xb7""\x58""\x73""\x95""\x00""\x00""\x00""\x00""\x49""\x45""\x4e""\x44""\xae""\x42""\x60""\x82""";
+static constexpr std::size_t PNG_PAL_SIZE = 83;
 static const fs::path root = fs::path(LITERALCRAB_TEST_ROOT) / "custom-characters";
 struct Loaded { mods::Index index; std::vector<CustomFigure> figures; std::vector<std::string> messages; };
 static Loaded load(const std::function<void(const fs::path&)>& make) {
@@ -94,12 +100,11 @@ static void manifestTests() {
         {"Name=AVG_Thor\nSource=av_zurg\n", "shipped figure"}, {"Name=X\n", "Source must name"},
         {"Name=X\nSource=../evil.dnax\n", "relative .dnax"}, {"Name=X\nSource=av_zurg\nSkuId=1000108\n", "1000200..1999999"},
         {"Name=X\nSource=av_zurg\nSkuId=12\n", "1000200..1999999"}, {"Name=X\nSource=av_zurg\nGateway=Zurg\n", "starts with LCR_"},
-        {"Name=X\nSource=av_zurg\nActor=LCR_Other\n", "Actor must match"}, {"Name=X\nSource=av_zurg\nTemplate=AV_McQueen\n", "two-legged"},
+        {"Name=X\nSource=av_zurg\nActor=LCR_Other\n", "Actor must match"}, {"Name=X\nSource=av_zurg\nTemplate=NBC_JackSkellington_Sandy\n", "must name a shipped figure"},
         {"Name=X\nSource=av_zurg\nPlayset=Cars\n", "Playset entries"}, {"Name=X\nSource=av_zurg\nBody=maybe\n", "invalid body"},
         {"Name=X\nSource=av_zurg\nPortalPosition=middle\n", "PortalPosition"}, {"Name=X\nSource=av_zurg\nAssetDirectory=assets\n", "outside the global"},
         {"Name=X\nSource=av_zurg\nDNA=missing.lua\n", "missing"}, {"Name=X\nSource=av_zurg\nDNA=../x.lua\n", "inside the mod"},
         {"Name=X\nSource=av_zurg\nName=Y\n", "duplicate Character key"},
-        {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nItemProjectileRadius=1\n", "ToolData"},
         {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nItm=1\n", "unknown Character.Gameplay key"},
         {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nInventoryExclude=ITEM_NONE\n", "empty tool"},
         {"Name=X\nSource=av_zurg\n[Character.Gameplay]\nAimOffset=1,2\n", "three numbers"},
@@ -182,6 +187,27 @@ static void dataTests() {
     std::memset(dds.data(), 0, 128);
     dds.replace(0, 4, "DDS "); word(4, 124); word(8, 0x1007); word(12, 8); word(16, 8); word(76, 32); word(80, 0x41); word(88, 32);
     word(92, 0xFF0000); word(96, 0xFF00); word(100, 0xFF); word(104, 0xFF000000);
+    const auto accepted = [&](const std::string& image) {
+        write(root / "dds/textures/0123456789abcdef.dds", image);
+        mods::AssetIndex index;
+        ResourceAliases aliases;
+        try { preparePrivateAssetDirectory(index, root.wstring(), "dds", "test", aliases); }
+        catch (const std::runtime_error&) {
+            CHECK(index.members.empty() && index.redirects.empty() && aliases.empty());
+            return false;
+        }
+        return true;
+    };
+    CHECK(accepted(dds) && !accepted(dds.substr(0, 128)));
+    word(88, 0);
+    CHECK(!accepted(dds.substr(0, 128)));
+    word(80, 4); word(28, 4); dds.replace(84, 4, "DXT1");
+    CHECK(!accepted(dds.substr(0, 160)) && !accepted(dds.substr(0, 183)) && accepted(dds.substr(0, 184)));
+    word(28, 5);
+    CHECK(!accepted(dds));
+    word(28, 4); dds.replace(84, 4, "DXT5");
+    CHECK(!accepted(dds.substr(0, 239)) && accepted(dds.substr(0, 240)));
+    word(80, 0x41); word(28, 0); word(84, 0); word(88, 32);
     const auto alpha = [](const std::string& image, unsigned size, unsigned x, unsigned y) { return static_cast<unsigned char>(image[128 + (y * size + x) * 4 + 3]); };
     const auto portrait = makePortalPortrait(dds, 512, false), hud = makeHudIcon(dds), outline = makePortalPortrait(dds, 512, true);
     CHECK(portrait.size() == 128 + 512 * 512 * 4 && alpha(portrait, 512, 256, 300) == 255 && alpha(portrait, 512, 5, 300) == 0 && alpha(portrait, 512, 256, 508) == 0);
@@ -392,9 +418,7 @@ static void gameTests() {
     if (assets.empty()) { std::printf("SKIP: set DI2_EXE to test with the installed game\n"); return; }
     const auto prepare = [&](Loaded& loaded, bool everyWorld) {
         mods::AssetIndex index;
-        prepareCustomAssetDirectories(index, loaded.figures, loaded.messages);
         prepareCustomCharacters(index, assets, everyWorld, loaded.figures, loaded.messages);
-        prepareCustomCharacterPictures(index, assets, loaded.figures, loaded.messages);
         return index;
     };
     // One manifest per kind of source, all loaded together like a player's mod folder.
@@ -410,9 +434,13 @@ static void gameTests() {
     };
     auto loaded = load([&](const fs::path& folder) {
         for (const auto& item : cases) write(folder / item.name / "mod.ini", manifest(std::string("Name=T") + item.name + "\n" + item.body));
+        write(folder / "reject/mod.ini", manifest("Name=Rejected\nSource=av_zurg\nTemplate=AV_Buzz\nIcon=missing.png\n"));
+        write(folder / "reject/files/unused.bin", "private");
     });
     auto index = prepare(loaded, true);
     CHECK(loaded.figures.size() == std::size(cases));
+    CHECK(contains(loaded.messages, "Rejected: REJECTED picture"));
+    CHECK(!index.member("characters/literalcrab/assets/" + std::to_string(defaultFigureSku("Rejected")) + "/unused.bin"));
     if (loaded.figures.size() != std::size(cases)) show(loaded.messages);
     for (const auto& f : loaded.figures) inspect(f, index, assets);
     CHECK(contains(loaded.messages, "Template AVG_BlackWidow chosen automatically (closest skeleton"));
@@ -577,6 +605,34 @@ static void gameTests() {
     }
     if (logText.find("was not applied") != std::string::npos || logText.find("SKIPPED") != std::string::npos) { ++failures; std::printf("%s", logText.c_str()); }
 
+    // With the maps of every world loaded, no story map may hide a figure's complete Toy Box row.
+    {
+        mods::Index maps;
+        addCharacterFreedomPatches(maps);
+        CHECK(mods::configure(luaApi(), std::move(maps), &capture, false));
+        for (const auto* world : {"avengers", "spiderman", "guardians"}) for (const char* name : {"", "named"}) {
+            state = reference();
+            const auto bytes = native.read(std::string("gamedb/core/") + world + "datamap.lua");
+            CHECK(luaL_loadbuffer(state, bytes.data(), bytes.size(), "stock") == 0 && lua_pcall(state, 0, 0, 0) == 0);
+            CHECK(execute(state, "before = {} for name, row in pairs(DataMap.Actor) do before[name] = #(row.Files or {}) end DataMap = nil"));
+            CHECK(runChunk(state, bytes, *name ? (std::string("@GameDB/Core/") + world + "DataMap.lua").c_str() : ""));
+            CHECK(execute(state, "removed = {} for name, files in pairs(before) do local row = DataMap.Actor[name] if not row then removed[#removed + 1] = name "
+                "else assert(#(row.Files or {}) == files, name) end end"));
+            const std::string gone = !std::strcmp(world, "avengers") ? "avg_loki" : !std::strcmp(world, "spiderman") ? "spd_greengoblin" : "";
+            CHECK(evaluate(state, gone.empty() ? "#removed == 0" : "#removed == 1 and removed[1] == '" + gone + "' and DataMap.Actor." + gone + "_ps ~= nil"));
+            for (const auto& figure : stockFigures()) {
+                const auto key = lowerPath(figure.gateway);
+                CHECK(evaluate(state, "(function() local row = DataMap.Actor['" + key + "'] if not row then return true end for _, file in ipairs(row.Files) do "
+                    "if string.find(file, '|progression', 1, true) then return true end end end)()"));
+            }
+            lua_close(state);
+        }
+        for (const auto* figure : {"avg_loki", "spd_greengoblin"}) {
+            const auto* row = native.dependencies("toybox", figure);
+            CHECK(row && row->table("Files")->indices.size() > 20);
+        }
+    }
+
     // Author data: own tools, skills, stats, DNA changes and pictures.
     loaded = load([](const fs::path& folder) {
         write(folder / "own/mod.ini", manifest("Name=Own\nSource=av_zurg\nTemplate=AV_Buzz\nDNA=dna.lua\nToolData=tools.lua\nSkillData=skills.lua\nDNAScript=script.lua\n"
@@ -634,6 +690,8 @@ static void gameTests() {
     }
     // Mistakes only the game's data can show. Nothing of a rejected character stays behind.
     const std::pair<const char*, const char*> mistakes[] = {
+        {"Source=av_zurg\nTemplate=AV_Holly\n", "no car"}, {"Source=av_cars_finn\nTemplate=AV_Buzz\n", "is a car"}, {"Source=spd_buggy\n", "neither"},
+        {"Source=characters/cars_finn.dnax\n", "playable actor"},
         {"Source=nobody\n", "not in the game's actor lists"}, {"Source=ts_rex\n", "two-legged"}, {"Source=characters/nothing.dnax\n", "cannot use the source DNA"},
         {"Source=av_zurg\nTemplate=AV_Buzz\nBody=Source\n", "Body=Source"}, {"Source=av_zurg\nTemplate=AV_Buzz\nIcon=ui/icons/not_in_the_game\n", "REJECTED picture"},
         {"Source=av_zurg\nTemplate=AV_Buzz\n[Character.Gameplay]\nItem=ITEM_NOTHING\n", "no tool named"},
@@ -650,7 +708,7 @@ static void gameTests() {
         const bool ok = loaded.figures.empty() && contains(loaded.messages, reason);
         CHECK(ok);
         if (!ok) { std::printf("  for: %s\n", body); show(loaded.messages); }
-        if (!std::strstr(body, "Icon=")) CHECK(index.members.empty());
+        CHECK(index.empty());
     }
     const std::pair<const char*, const char*> toolMistakes[] = {
         {"ToolSetTable = {Tools = {LCR_GUN = {UISelectable = 1}}}\n", "has no GroupName"},
@@ -761,6 +819,191 @@ ToolSetTable = {
         CHECK(runChunk(state, catalog.read(f.gameplay.dnaPath), "") && evaluate(state, "DNA.AgentGadgets.Health.regenerateRate == 4 and DNA.AgentGadgets.SplashFX == nil"));
         lua_close(state);
     }
+    // An author's way to a new look: export, edit one texture, use it. On a source that lacks
+    // player animations, on a complete player, and on one whose animations must stay as they are.
+    for (const auto* body : {"Source=av_zurg\nTemplate=AV_Buzz\n", "Source=gog_yondu\n", "Source=gog_yondu\nAnimations=source\n", "Source=avg_sifmg\nTemplate=AVG_BlackWidow\n"}) {
+        loaded = load([&](const fs::path& folder) { write(folder / "look/mod.ini", manifest(std::string("Name=Look\nExportAssets=1\n") + body)); });
+        index = prepare(loaded, true);
+        const auto exported = root / "look/exported";
+        CHECK(loaded.figures.size() == 1 && contains(loaded.messages, "ExportAssets: wrote") && fs::exists(exported / "READ ME.txt"));
+        if (loaded.figures.empty() || !fs::exists(exported / "textures")) { show(loaded.messages); continue; }
+        for (const auto* name : {"dna.lua", "skills.lua", "tools.lua"}) CHECK(data::parseText(file(exported / "data" / name)).fields.size() >= 1);
+        std::size_t models = 0;
+        for (const auto& item : fs::recursive_directory_iterator(exported / "characters")) if (item.is_regular_file()) { ++models; CHECK(item.path().extension() != ".bent"); }
+        CHECK(models >= 4);
+        std::vector<fs::path> pictures;
+        for (const auto& item : fs::directory_iterator(exported / "textures")) pictures.push_back(item.path());
+        CHECK(!pictures.empty());
+        const auto digits = pictures.front().stem().string();
+        auto pixels = file(pictures.front());
+        CHECK(digits.size() == 16 && pixels.starts_with("DDS "));
+        pixels.back() = static_cast<char>(pixels.back() ^ 0x55);
+        loaded = load([&](const fs::path& folder) {
+            write(folder / "look/mod.ini", manifest(std::string("Name=Look\nAssetDirectory=files\n") + body));
+            write(folder / "look/files/textures" / (digits + "_body.dds"), pixels);
+        });
+        index = prepare(loaded, true);
+        CHECK(loaded.figures.size() == 1);
+        if (loaded.figures.empty()) { show(loaded.messages); continue; }
+        const auto& f = loaded.figures[0];
+        inspect(f, index, assets);
+        NativeCatalog catalog(index, assets);
+        const auto model = lowerPath(data::path(*catalog.chunk(f.gameplay.dnaPath).table("DNA"), {"AgentGadgets", "EntityInstance", "ModelName"})->string);
+        CHECK(model.starts_with("characters/literalcrab/assets/" + std::to_string(f.sku) + "/"));
+        const auto mesh = inspectModel(catalog, model).mesh;
+        const auto used = bundleTextures(catalog.read(mesh.substr(0, mesh.rfind('.')) + ".mtb"));
+        const auto own = std::count_if(used.begin(), used.end(), [&](const auto& key) { const auto* item = index.member("textures/" + key + ".tbody"); std::string bytes; return item && index.read(*item, bytes) && bytes == pixels; });
+        CHECK(own == 1 && std::find(used.begin(), used.end(), digits) == used.end() && used.size() == pictures.size());
+        CHECK(!index.member("textures/" + digits + ".tbody"));  // The game's own texture stays.
+        for (const auto& key : used) CHECK(catalog.exists("textures/" + key + ".tbody"));
+    }
+    const std::pair<const char*, const char*> pictures[] = {{"textures/body.dds", "16 digits"}, {"textures/0123456789abcdef.dds", "not a DDS image"}, {"textures/0123456789abcdefbody.dds", "16 digits"}};
+    for (const auto& [name, reason] : pictures) {
+        loaded = load([&](const fs::path& folder) {
+            write(folder / "bad/mod.ini", manifest("Name=Bad\nSource=av_zurg\nTemplate=AV_Buzz\nAssetDirectory=files\n"));
+            write(folder / "bad/files" / name, "PNG");
+        });
+        index = prepare(loaded, true);
+        CHECK(loaded.figures.empty() && contains(loaded.messages, reason));
+    }
+    // The template mod, once enabled, is a complete character.
+    loaded = load([](const fs::path& folder) {
+        auto text = file(fs::path(LITERALCRAB_SOURCE) / "examples/mods/my-character/mod.ini");
+        const auto at = text.find("Enabled=0");
+        CHECK(at != std::string::npos);
+        if (at != std::string::npos) text.replace(at, 9, "Enabled=1");
+        write(folder / "mine/mod.ini", text);
+    });
+    index = prepare(loaded, true);
+    CHECK(loaded.figures.size() == 1 && !contains(loaded.messages, "unknown"));
+    if (loaded.figures.size() == 1) inspect(loaded.figures[0], index, assets); else show(loaded.messages);
+    // Cars: the unfinished ones, with everything a finished car has.
+    const char* cars[] = {"av_cars_finn", "av_cars_luigi", "av_cars_ramone", "av_cars_flo", "av_fillmore", "av_cars_chickhicks", "av_cars_king", "av_cars_carla", "av_cars_shu", "av_mater", "av_mcqueen"};
+    loaded = load([&](const fs::path& folder) {
+        for (const auto* car : cars) write(folder / car / "mod.ini", manifest(std::string("Name=T_") + car + "\nSource=" + car + "\nTemplate=AV_Holly\n"));
+        write(folder / "finn2/mod.ini", manifest("Name=Finn\nSource=av_cars_finn\nIcon=ui/icons/hud_playericons_finn\nPortalPosition=after:AV_Holly\nExportAssets=1\n"
+            "[Character.Gameplay]\nItem=ITEM_BLASTER\n[Character.Stats]\nhealth=250\nvehicleJumpHeight=2\n"));
+    });
+    index = prepare(loaded, true);
+    CHECK(loaded.figures.size() == std::size(cars) + 1 && contains(loaded.messages, "cars have no tools") && contains(loaded.messages, "Template AV_Holly (the default"));
+    if (loaded.figures.size() != std::size(cars) + 1) show(loaded.messages);
+    {
+        NativeCatalog catalog(index, assets), shippedCars(mods::AssetIndex{}, assets);
+        const auto& holly = *shippedCars.chunk("characters/tb_cars_holly.dnax").table("DNA");
+        std::string actors, needs;
+        for (const auto& f : loaded.figures) {
+            const auto& g = f.gameplay;
+            const auto* dna = catalog.chunk(g.dnaPath).table("DNA");
+            const auto text = [&](std::initializer_list<std::string_view> path) { const auto* value = data::path(*dna, path); return value && value->isString() ? value->string : std::string{}; };
+            CHECK(!data::path(*dna, {"AgentGadgets", "ToolSetManager"}) && !data::path(*dna, {"AgentGadgets", "SummonMount"}));
+            for (const auto& [gadget, _] : holly.table("AgentGadgets")->fields) CHECK(dna->table("AgentGadgets")->field(gadget));
+            CHECK(text({"AgentGadgets", "Progression", "FileName"}) == g.treeName && text({"AgentGadgets", "Avatar", "iconName"}) == f.hudIcon &&
+                text({"AgentGadgets", "AnimTree", "AnimTreeProjectFile"}) == "Car.animtreeproject" && !text({"Components", "CarsWeaponInventory", "defaultWeaponName"}).empty());
+            CHECK(g.rows.size() == 1);
+            const auto actor = data::parseText("A=" + g.rows[0].actorLua), row = data::parseText("D=" + g.rows[0].dependencyLua);
+            CHECK(actor.table("A")->text("Type") == "Vehicle" && actor.table("A")->text("SubType") == "AvatarCar" && actor.table("A")->text("Parms").starts_with("DNAFile=" + g.dnaPath));
+            CHECK((f.name == "T_av_mcqueen") == (actor.table("A")->text("Parms").find("modelDef=Avatar_McQueen_Classic") != std::string::npos));
+            std::set<std::string> files, includes;
+            for (const auto& [_, value] : row.table("D")->table("Files")->indices) files.insert(lowerPath(value.string));
+            for (const auto& [_, value] : row.table("D")->table("Includes")->indices) includes.insert(lowerPath(value.string));
+            const auto model = lowerPath(text({"AgentGadgets", "EntityInstance", "ModelName"}));
+            CHECK(files.contains("dna|characters/literalcrab/" + lowerPath(f.gateway)) && files.contains("entity|" + model) && catalog.exists(model + ".bent"));
+            CHECK(files.contains("gamedb|gamedb/core/" + lowerPath(g.treeName) + ".lua|1|progression") && files.contains("cho|crs_tow_chain"));
+            for (const auto* need : {"vehicle_avatarcar.auto|include", "carweaponincludes|include", "toyboxvehicleinclude|include", "glo_trailer|actor"}) CHECK(includes.contains(need));
+            for (const auto& item : files) CHECK(item.find("toolset") == std::string::npos);
+            const auto pieces = lowerPath(text({"AgentGadgets", "DynamicExploder", "dynexp_pieceFile"}));
+            CHECK(!pieces.empty() && catalog.exists(pieces + ".oct") && files.contains("entity|" + pieces));
+            const auto& tree = *catalog.chunk("gamedb/core/" + lowerPath(g.treeName) + ".lua").table("ProgressionTable");
+            CHECK(tree.text("Name") == g.treeName && tree.table("BitMap")->fields.size() == 30);
+            CHECK(index.member("ui/virtualreadercharacters/" + lowerPath(f.gateway) + ".mtb") && index.member(f.hudIcon + ".mtb"));
+        }
+        // They keep their own looks, sound and handling.
+        const auto& finn = *catalog.chunk("characters/literalcrab/lcr_finn.dnax").table("DNA");
+        CHECK(data::path(finn, {"AgentGadgets", "EntityInstance", "ModelName"})->string == "characters/Cars_Finn/Cars_Finn" &&
+            data::path(finn, {"AgentGadgets", "Identification", "LoadAudio"})->string == "Cars_Finn" && data::path(finn, {"Components", "VehicleSuspension", "WheelRadius"})->string == "0.317" &&
+            data::path(finn, {"AgentGadgets", "Identification", "ActorTypeMask"})->string == "AV_Cars_Finn");
+        CHECK(fs::exists(root / "finn2/exported/characters/cars_finn/cars_finn.oct") && !fs::is_empty(root / "finn2/exported/textures"));
+        // The game's own lists with these rows, together with the play set patches.
+        mods::Index carPatches;
+        addCustomCharacterPatches(carPatches, loaded.figures);
+        addCharacterFreedomPatches(carPatches);
+        CHECK(mods::configure(luaApi(), std::move(carPatches), &capture, false));
+        state = reference();
+        CHECK(runChunk(state, shippedCars.read("gamedb/core/toybox_actors.lua"), "@GameDB/Core/toybox_actors.lua") && runChunk(state, shippedCars.read("gamedb/core/toyboxdatamap.lua"), "@GameDB/Core/toyboxDataMap.lua"));
+        CHECK(execute(state, "for _, row in ipairs(Data.Records) do if row.Name == 'lcr_finn' then car = row end if row.Name == 'av_holly' then holly = row end end"));
+        CHECK(evaluate(state, "car.Type == holly.Type and car.SubType == holly.SubType and #DataMap.Actor.lcr_finn.Files > 5"));
+        lua_close(state);
+    }
+    // An author's own picture, named and placed the ways people do it. A PNG is enough.
+    const std::string png(PNG_RGBA, PNG_RGBA_SIZE), paletted(PNG_PAL, PNG_PAL_SIZE);
+    const auto pixels = pngToDds(png);
+    CHECK(pixels.size() == 128 + 5 * 3 * 4);
+    for (unsigned y = 0; y < 3; ++y) for (unsigned x = 0; x < 5; ++x) {
+        const auto* p = reinterpret_cast<const unsigned char*>(pixels.data()) + 128 + (y * 5 + x) * 4;
+        CHECK(p[3] == (x ? 255 : 0) && (!x || (p[2] == 10 * x + y * 50 && p[1] == 200 - 20 * x && p[0] == y * 100)));
+    }
+    CHECK(static_cast<unsigned char>(pngToDds(paletted)[128 + 2]) == 250);
+    for (std::size_t cut = 0; cut < png.size() - 12; cut += 7) { bool refused = false; try { (void)pngToDds(png.substr(0, cut)); } catch (const std::exception&) { refused = true; } CHECK(refused); }
+    struct Place { const char *icon, *file, *extra; bool image; };
+    const Place places[] = {
+        {"hud_playericons_fnn.png", "hud_playericons_fnn.png", "", true}, {"ui/icons/hud_playericons_fnn", "hud_playericons_fnn.png", "", true},
+        {"ui/icons/hud_playericons_fnn", "ui/icons/hud_playericons_fnn.dds", "", true}, {"ui/icons/hud_playericons_fnn", "assets/ui/icons/hud_playericons_fnn.png", "", true},
+        {"hud_playericons_fnn", "files/hud_playericons_fnn.dds", "AssetDirectory=files\n", true}, {"face.dds", "face.png", "", true},
+        {"UI/Icons/HUD_PlayerIcons_Fnn.mtb", "HUD_PlayerIcons_Fnn.PNG", "", true}, {"hud_playericons_finn", "notes.txt", "", true},
+        {"ui/icons/hud_playericons_fnn", "other.png", "", false}, {"face.png", "face.png.txt", "", false},
+    };
+    for (const auto& place : places) {
+        loaded = load([&](const fs::path& folder) {
+            write(folder / "icon/mod.ini", manifest(std::string("Name=Fnn\nSource=av_cars_finn\nIcon=") + place.icon + "\n" + place.extra));
+            const std::string name = place.file;
+            write(folder / "icon" / name, name.ends_with(".dds") ? pixels : png);
+        });
+        index = prepare(loaded, true);
+        const bool ok = (loaded.figures.size() == 1) == place.image && contains(loaded.messages, place.image ? "pictures made from" : "beside mod.ini");
+        CHECK(ok);
+        if (!ok) { std::printf("  for: %s with %s\n", place.icon, place.file); show(loaded.messages); }
+        CHECK(!place.image || index.member("ui/icons/hud_playericons_lcr_fnn.mtb"));
+    }
+    loaded = load([&](const fs::path& folder) { write(folder / "icon/mod.ini", manifest("Name=Fnn\nSource=av_cars_finn\nIcon=a.png\n")); write(folder / "icon/files/a.png", "GIF89a"); });
+    index = prepare(loaded, true);
+    CHECK(loaded.figures.empty() && contains(loaded.messages, "neither a PNG nor a DDS"));
+    CHECK(index.empty());
+    // A mod written for the 1.0 loader: its settings are reported, its private folder is found, its picture used.
+    loaded = load([&](const fs::path& folder) {
+        write(folder / "old/mod.ini", manifest("SkuId=1000900\nName=LiteralCrab_Zurg\nSource=av_zurg\nTemplate=AV_Buzz\nGateway=LCR_Zurg\nActor=lcr_zurg\nIcon=ui/icons/lcr_zurg_custom\n"
+            "[Character.Gameplay]\nItem=ITEM_ZURG_BOSS_BLASTER\nItemDisplayName=Zurg Blaster\nItemProjectileRadius=0.15\nAimOffset=-0.95,2.1,-0.8\n"
+            "PreloadFiles=Cho|choreographies/ts_zurgloaded/ts_zurgloaded,Audio|ToyStoryInSpace\n[Character.Audio]\nSpawn=audio/a.wav\n[Character.Voice]\nIdle=audio/b.wav\n"));
+        const crabe::mods::zip::Archive icons(assets + L"/ui/icons/icons.zip");
+        const auto bundle = icons.read(*icons.find("hud_playericons_finn.mtb"));
+        const auto key = bundleTextures(bundle).front();
+        write(folder / "old/character-assets/ui/icons/lcr_zurg_custom.mtb", bundle);
+        write(folder / "old/character-assets/textures" / (key + ".tbody"), pixels);
+    });
+    index = prepare(loaded, true);
+    CHECK(loaded.figures.size() == 1);
+    for (const auto* line : {"ItemDisplayName, ItemProjectileRadius", "[Character.Audio] is not supported", "[Character.Voice] is not supported", "using its folder character-assets",
+        "ITEM_ZURG_BOSS_BLASTER has no parts left", "starts with ITEM_BUZZ", "pictures made from ui/icons/lcr_zurg_custom"}) { CHECK(contains(loaded.messages, line)); if (!contains(loaded.messages, line)) std::printf("  missing: %s\n", line); }
+    if (loaded.figures.empty()) show(loaded.messages);
+    else {
+        inspect(loaded.figures[0], index, assets);
+        CHECK(loaded.figures[0].gameplay.rows[0].dependencyLua.find("choreographies/") == std::string::npos);
+        // The picture is the author's, not the one the bundle's key has in the game.
+        std::string bytes;
+        const auto shown = bundleTextures(NativeCatalog(index, assets).read("ui/icons/hud_playericons_lcr_zurg.mtb")).front();
+        CHECK(index.read(*index.member("textures/" + shown + ".tbody"), bytes) && bytes == makeHudIcon(pixels));
+    }
+    // Materials with a shader the game lacks never reach it.
+    loaded = load([&](const fs::path& folder) {
+        write(folder / "shader/mod.ini", manifest("Name=S\nSource=av_zurg\nTemplate=AV_Buzz\n"));
+        const crabe::mods::zip::Archive zurg(assets + L"/characters/ts_zurg/ts_zurg.zip");
+        auto bundle = zurg.read(*zurg.find("ts_zurg.mtb"));
+        const auto name = bundleShaders(bundle).front();
+        CHECK(name.size() == 32);
+        bundle.replace(bundle.find(name), 4, "zzzz");
+        write(folder / "shader/files/characters/ts_zurg/ts_zurg.mtb", bundle);
+    });
+    index = prepare(loaded, true);
+    CHECK(loaded.figures.empty() && contains(loaded.messages, "shader this game does not have"));
     // Without CharactersInAnyPlayset a play set needs rows of its own, copied from its own list.
     loaded = load([](const fs::path& folder) { write(folder / "hero/mod.ini", manifest("Name=Hero\nSource=avg_sifmg\nTemplate=AVG_Thor\nPlayset=Avengers\n")); });
     index = prepare(loaded, false);

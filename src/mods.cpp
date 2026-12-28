@@ -92,7 +92,7 @@ bool installMods(HMODULE host) {
         if (config().mods && config().charactersInAnyPlayset) installCharacterFreedom(host);
         addToyBoxLimits(index, config().toyBoxLimitScale);
         if (config().mods) addToyBoxCarAudio(index);
-        addCityView(index, config().showWholeCity);
+        addCityView(index, config().mods, config().showWholeCity);
         const float moving = config().mods && !builtinDisabled("traffic_distance") &&
             installTrafficDistance(host, config().trafficDistance) ? config().trafficDistance : 0.f;
         const float parked = config().mods && !builtinDisabled("parked_car_distance") ? config().parkedCarDistance : 0.f;

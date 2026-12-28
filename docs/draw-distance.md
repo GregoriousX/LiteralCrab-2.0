@@ -2,6 +2,8 @@
 
 What limits how far you can see in Disney Infinity 2.0 Gold Edition (PC), checked against the shipped `DisneyInfinity2.exe` and the installed world files of the two New York maps: Avengers (`worlds/avg_nycity.zip`) and Spider-Man (`worlds/spd_newyork.zip`).
 
+For setup, see [graphics settings](graphics-settings.md#whole-city-view) and the [INI reference](configuration.md#display). `ShowWholeCity` and both traffic options require `[Mods] Enabled=1`. `DetailDistance` and `PropDistance` work independently. In 0.9.44 a failed constructor patch leaves the live prop manager at native distances.
+
 ## Summary
 
 | Lever | What it controls | Value in New York | Can LiteralCrab change it safely? |
@@ -29,7 +31,7 @@ Both traffic options require `[Mods] Enabled=1` and default to native distances.
 
 `ParkedCarDistance=1.5` extends the placement range in view from 80–200 to 120–300 m. It scales both recycling thresholds from 200/215 to 300/322.5 m. The offscreen recycling distance follows the inner placement distance to avoid repeatedly moving a car into the same spot.
 
-The traffic system favors nearby markers ahead of the player. A larger outer range alone can still leave distant streets empty. For either extended range, the corresponding cars now fade in over 0.25 seconds after relocation. This leaves the original placement timer intact. Use `DisableBuiltin=traffic_fade` to compare with the original one-second fade.
+The traffic system favors nearby markers ahead of the player. A larger outer range alone can still leave distant streets empty. For either extended range, the corresponding cars now fade in over 0.25 seconds after relocation. This leaves the original placement timer intact. Use `[Mods] DisableBuiltin=traffic_fade` to compare with the original one-second fade.
 
 `TrafficDistance=1.5` extends moving car placement in view from 80–150 to 120–225 m and recycling from 150–165 to 225–247.5 m. The maximum multiplier is 2. A checked call in the moving traffic branch of `TrafficActorVehicle::EnterNewType` increases AI shutdown from 170 to 255 m when the four zone distances match. If this call cannot be verified, the mod skips the moving car zone patch. The parked branch, shared engine constants and playable car definitions remain unchanged.
 
@@ -85,9 +87,11 @@ Version 0.9.27 gave the car reaction messages separate handlers, which removes a
 
 ## Polski — podsumowanie
 
+[Ustawienia](configuration.md#display). `ShowWholeCity` i obie opcje ruchu wymagają `[Mods] Enabled=1`. `DetailDistance` i `PropDistance` działają niezależnie. Od 0.9.44 błąd zmiany konstruktora pozostawia aktywny zasięg obiektów na fabrycznym poziomie.
+
 Aktualizacja (0.9.34): wszystkie auta-postacie działały w teście gracza przy `PropDistance=2` oraz `ParkedCarDistance` i `TrafficDistance` ustawionych na 1.5. Pierwotnej przyczyny dawnego problemu nie udało się uchwycić.
 
-W wersji 0.9.31 `TrafficDistance=1.5` zwiększa zasięg pojawiania się jadących aut w polu widzenia z 80–150 do 120–225 m, a próg wyłączania ich AI ze 170 do 255 m. Maksymalny mnożnik wynosi 2. Osobne `ParkedCarDistance=1.5` zwiększa zasięg zaparkowanych aut z 80–200 do 120–300 m. Obie opcje wymagają `[Mods] Enabled=1`, domyślnie są wyłączone i dotyczą Nowego Jorku w Avengers i Spider-Manie. Liczba pojazdów i ustawienia grywalnych aut pozostają bez zmian. Auta z wydłużonym zasięgiem stają się w pełni widoczne po 0,25 s od przeniesienia. Ustawienie `DisableBuiltin=traffic_fade` przywraca fabryczną sekundę.
+W wersji 0.9.31 `TrafficDistance=1.5` zwiększa zasięg pojawiania się jadących aut w polu widzenia z 80–150 do 120–225 m, a próg wyłączania ich AI ze 170 do 255 m. Maksymalny mnożnik wynosi 2. Osobne `ParkedCarDistance=1.5` zwiększa zasięg zaparkowanych aut z 80–200 do 120–300 m. Obie opcje wymagają `[Mods] Enabled=1`, domyślnie są wyłączone i dotyczą Nowego Jorku w Avengers i Spider-Manie. Liczba pojazdów i ustawienia grywalnych aut pozostają bez zmian. Auta z wydłużonym zasięgiem stają się w pełni widoczne po 0,25 s od przeniesienia. Ustawienie `[Mods] DisableBuiltin=traffic_fade` przywraca fabryczną sekundę.
 
 Aktualizacja 3: przy `PropDistance=2` (wtedy też z podwojonymi zaparkowanymi autami) Crystal McQueen nie mógł jechać w Avengers, a zmiana na Francesco wywołała awarię; przy `default` wszystko działało. Przyczyny nie znaleziono statycznie. Zaparkowane auta są teraz osobną, eksperymentalną opcją `ParkedCarDistance`, żeby sprawdzić każdą połowę osobno.
 

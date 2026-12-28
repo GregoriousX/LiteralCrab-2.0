@@ -13,5 +13,7 @@ namespace crabe::di2 {
 std::string makePortalPortrait(std::string_view dds, unsigned size = 512,
     bool selected = false);
 // The same picture framed like the shipped 128x128 HUD and skill tree icons.
+// A PNG as an uncompressed DDS. Interlaced files are refused.
+std::string pngToDds(std::string_view png);
 std::string makeHudIcon(std::string_view dds);
 }

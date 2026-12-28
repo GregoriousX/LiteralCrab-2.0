@@ -31,6 +31,7 @@ set(CUSTOM_CHARACTERS
     src/characters/figure_registry.cpp
     src/characters/character_assets.cpp
     src/characters/character_model.cpp
+    src/characters/character_export.cpp
     src/characters/character_builder.cpp
     src/characters/character_mods.cpp
 )
@@ -165,7 +166,7 @@ if(LITERALCRAB_DI2_TESTS)
             src/mods/mod_index.cpp src/mods/lua_mods.cpp)
         target_include_directories(di2_lua_mods_tests PRIVATE src)
         target_compile_definitions(di2_lua_mods_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
-        target_compile_definitions(di2_lua_mods_tests PRIVATE LITERALCRAB_TEST_ROOT="${CMAKE_CURRENT_BINARY_DIR}/test-data")
+        target_compile_definitions(di2_lua_mods_tests PRIVATE LITERALCRAB_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}" LITERALCRAB_TEST_ROOT="${CMAKE_CURRENT_BINARY_DIR}/test-data")
         target_compile_options(di2_lua_mods_tests PRIVATE /W4 /utf-8 /permissive-)
         target_link_libraries(di2_lua_mods_tests PRIVATE lua51_reference)
         add_test(NAME di2_lua_mods COMMAND di2_lua_mods_tests)

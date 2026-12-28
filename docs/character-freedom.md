@@ -18,15 +18,16 @@ The feature is **off by default** and requires the mod loader. Restart after cha
 
 ## What to expect
 
-Choose a character through the usual virtual portal. Visitors use their Toy Box form, with the supporting tools, projectile definitions and effects loaded for the destination playset. Characters native to that playset retain their normal form. From version 0.9.14 this also applies to the playable cars (Lightning McQueen, Crystal McQueen, Mater, Holley and Francesco). Earlier versions loaded their Cars playset form in story playsets, where Francesco could lose control and switching to Holley could crash the game. This correction has been confirmed in gameplay in Avengers, including Crystal Agent P after car changes.
+Open the virtual portal and select **My Collection → All Characters**. Visitors use their Toy Box form and bring their tools, projectiles and effects. Local characters keep their story form. Visitors on foot can use vehicle summon pads. The game decides which vehicles are available.
 
-From version 0.9.15, visiting characters on foot can also use the story playsets' vehicle summon pads, such as the S.H.I.E.L.D. pad in Avengers. They receive the same vehicle-summon definition as the native Marvel characters; which vehicles are offered and whether they are unlocked is still decided by the game.
+| Scenario | Evidence | Limits |
+| --- | --- | --- |
+| Avengers | Character swaps, controls, several Crystal and Glow variants and playable cars have worked in gameplay. | Some civilians still ignore visitor attacks. |
+| Spider-Man and Guardians | Tests cover story data and visitor dependencies. | Individual missions, vehicles and abilities still need gameplay checks. |
+| Toy Box with visitors enabled | Since 0.9.43 the loader skips incomplete story records for Loki and Green Goblin. | Verify names, purchased skills, staff, grenades and attacks in the game. |
+| Custom figures | The loader prepares [playset rows](custom-characters-reference.md#play-sets). | Try the figure in a Toy Box first. Story missions remain unverified. |
 
-Character swapping, movement, camera control, Perry's returning hat, Buzz's ball and visitor visual effects have been checked in gameplay. The unwanted blue team-color overlay in story playsets is corrected.
-
-Version 0.9.10 supplies the missing appearance definitions for all eight Crystal variants when this feature is enabled and keeps them available across world changes. Crystal McQueen's appearance has been confirmed in gameplay. Crystal and Glow characters, including Crystal Agent P, Jack Sparrow, Sulley and Mr. Incredible, have since spawned in Avengers without crashes. The earlier Crystal Agent P crashes followed a car change in the same session and have not recurred since the car correction in 0.9.14.
-
-This feature does not unlock catalogue items or grant upgrades. Required abilities, character-specific mission checks, vehicle restrictions and other native gameplay rules still apply. Seeing a character in the list does not guarantee that every mission can be completed with it.
+This switch grants no ownership or upgrades. Missions can still require a particular ability, vehicle or character. The optional [skill key](configuration.md#gameplay) changes saved progress separately.
 
 ## Current limitations
 
@@ -40,5 +41,13 @@ If you report a problem, include the playset, character, action and whether the 
 ## Disable it
 
 Set `CharactersInAnyPlayset=0` and restart. The native character-selection rules return. The feature does not rewrite the executable, original archives or character ownership data.
+
+## Polski
+
+Włącz `[Mods] Enabled=1` i `[Gameplay] CharactersInAnyPlayset=1`. Po restarcie otwórz portal i wybierz **Moja kolekcja → Wszystkie postacie**. Goście korzystają z wersji z Toy Box, a miejscowe postacie zachowują wersje fabularne. Gra nadal sprawdza wymagania misji i dostęp do pojazdów. Opcja nie odblokowuje umiejętności.
+
+W Avengers sprawdzono zmianę postaci, sterowanie, samochody oraz wybrane warianty Crystal i Glow. Część cywilów nie reaguje na ataki. Dane Spider-Mana i Strażników sprawdzono automatycznie. W Toy Boksie trzeba potwierdzić drzewka, nazwy, broń i ataki Lokiego oraz Zielonego Goblina po poprawce 0.9.43. Własne figurki wypróbuj najpierw w Toy Boksie.
+
+Przy problemach podaj świat, postać, akcję i wynik porównania z miejscową postacią. [Instrukcja diagnostyki](troubleshooting.md#polski). Ustaw `CharactersInAnyPlayset=0` i zrestartuj grę, aby przywrócić zwykłe zasady.
 
 [Back to README](../README.md)

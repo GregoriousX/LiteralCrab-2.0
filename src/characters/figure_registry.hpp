@@ -58,6 +58,7 @@ struct CustomFigure {
     std::vector<FigureText> texts;  // [Character.Text]: the author's own text keys.
     CustomGameplay gameplay;
     std::string assetDirectory;     // Files of this figure only, never a global replacement.
+    bool exportAssets{};            // Write the source's files into the mod folder for editing.
     std::wstring modPath;
     std::string folder;
     ResourceAliases assetAliases;
@@ -87,4 +88,6 @@ const std::vector<StockFigure>& stockFigures();
 const StockFigure* stockFigure(std::string_view gateway);
 // Stock playable bipeds that can supply the body, tools and animations.
 bool templateFigure(std::string_view gateway);
+// Stock playable cars, which can only lend their skills and missing parts to another car.
+bool carFigure(std::string_view gateway);
 }

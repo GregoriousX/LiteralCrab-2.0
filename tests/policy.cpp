@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "policy.hpp"
+#include "draw_distance.hpp"
+#undef near  // Windows SDK legacy pointer qualifier.
 #include "character_freedom_policy.hpp"
 #include "character_profile.hpp"
 #include <cstdio>
@@ -192,5 +194,20 @@ int main() {
     check(nativeProps.popinSquared == 7800.f && nativeProps.popoutSquared == 8000.f, "native expendable distances");
     const auto doubledProps = propRadii(2.f);
     check(doubledProps.popinSquared == 31200.f && doubledProps.popoutSquared == 32000.f, "doubling props scales squared distances by 4");
+    for (int fail : {1, 2, 0}) {
+        float fields[]{nativeProps.popinSquared, nativeProps.popoutSquared};
+        int calls{};
+        const auto nativeOut = reinterpret_cast<const void*>(GameProfile::propPopoutRva);
+        const void* out = nativeOut;
+        const bool ok = applyPropDistance(0, fields, doubledProps, [&](std::uintptr_t address, const void* value) {
+            if (++calls == fail) return false;
+            if (address == GameProfile::propStoreRva + GameProfile::propPopoutOperand) out = value;
+            return true;
+        });
+        const auto expected = fail ? nativeProps : doubledProps;
+        check(ok == !fail && fields[0] == expected.popinSquared && fields[1] == expected.popoutSquared,
+              "only update the live manager after both writes succeed");
+        check(out == (fail ? nativeOut : &doubledProps.popoutSquared), "restore pop-out on a failed second write");
+    }
     std::printf("PASS: %d policy checks\n",checks);
 }

@@ -64,7 +64,7 @@ void installDetailDistance(HMODULE module) {
 
 namespace {
     // Read by the ExpendablesManager constructor through the redirected operands.
-    float propPopin{}, propPopout{};
+    PropRadii propDistances{};
     bool writeOperand(std::uintptr_t address, const void* target) {
         DWORD old{};
         if (!VirtualProtect(reinterpret_cast<void*>(address), 4, PAGE_EXECUTE_READWRITE, &old)) return false;
@@ -99,28 +99,24 @@ void installPropDistance(HMODULE module) {
         log("Prop distance unavailable: expendables code differs. Native distance kept.");
         return;
     }
-    const auto radii = propRadii(multiplier);
-    propPopin = radii.popinSquared;
-    propPopout = radii.popoutSquared;
+    propDistances = propRadii(multiplier);
+    float* fields{};
     const auto manager = *reinterpret_cast<std::uintptr_t*>(base + GameProfile::propGlobalRva);
     if (manager) {
         // Already constructed: the fields are the ones the constructor filled.
-        auto* fields = reinterpret_cast<float*>(manager + GameProfile::propPopinField);
+        fields = reinterpret_cast<float*>(manager + GameProfile::propPopinField);
         if (!readable(fields, 8) || fields[0] != nativePopin || fields[1] != nativePopout) {
             log("Prop distance unavailable: expendables manager already changed. Native distance kept.");
             return;
         }
-        fields[0] = propPopin;
-        fields[1] = propPopout;
     }
-    // Pop-out first: while only one operand points at the new value, pop-out stays above pop-in.
-    if (!writeOperand(store + GameProfile::propPopoutOperand, &propPopout) ||
-        !writeOperand(store + GameProfile::propPopinOperand, &propPopin)) {
-        writeOperand(store + GameProfile::propPopoutOperand, reinterpret_cast<void*>(base + GameProfile::propPopoutRva));
+    if (!applyPropDistance(base, fields, propDistances, writeOperand)) {
+        // Keep a native value even if restoring the first operand was also refused.
+        propDistances = {nativePopin, nativePopout};
         log("Prop distance: code write refused (Win32 %lu). Native distance kept.", GetLastError());
         return;
     }
     log("Prop distance x%.2f: street props appear within %.0f m and leave beyond %.0f m (native 88/89 m).",
-        multiplier, std::sqrt(propPopin), std::sqrt(propPopout));
+        multiplier, std::sqrt(propDistances.popinSquared), std::sqrt(propDistances.popoutSquared));
 }
 }

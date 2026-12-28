@@ -41,6 +41,8 @@ Globals parseText(std::string_view source);
 Globals evaluate(std::string_view chunk);
 // Deterministic Lua literal for a parsed value; nonfinite numbers are rejected.
 std::string literal(const Value& value);
+// The same data laid out for people, one field per line.
+std::string pretty(const Value& value, unsigned indent = 0);
 // Nested lookup, for example path(dna, {"AgentGadgets", "EntityInstance"}).
 const Value* path(const Table& root, std::initializer_list<std::string_view> keys);
 }

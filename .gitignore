@@ -30,5 +30,12 @@ __pycache__/
 *.pyc
 /toyboxes/
 /mods/
+
+# Local character packs and optional tests.
+/examples.zip
+/examples/mods/winter-soldier/
+/examples/mods/zurg/
+/tests/local.cmake
+/tests/winter_soldier.cpp
 .env
 .env.*
