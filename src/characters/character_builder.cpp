@@ -796,7 +796,13 @@ private:
         const bool ownRow = ownBody && sourceRow && avatarRow(*sourceRow) && catalog.dependencies("toybox", sourceRow->name);
         const auto& bodyName = ownRow ? sourceRow->name : base.actor;
         std::vector<std::string> worlds{"toybox"};
-        if (!everyWorld) for (const auto& world : splitList(f.playset)) worlds.push_back(lower(world));
+        if (car) {
+            // The native car exclusion check matches the exact gateway playset, even in Toy Boxes.
+            if (!f.playset.empty()) note("Playset ignored for cars. Use CharactersInAnyPlayset for story worlds");
+            f.playset = "Cars";
+        } else if (!everyWorld) {
+            for (const auto& world : splitList(f.playset)) worlds.push_back(lower(world));
+        }
         const auto& dna = *catalog.chunk(g.dnaPath).table("DNA");
         for (const auto& world : worlds) {
             const NativeActor* row{};
@@ -940,7 +946,7 @@ private:
         }
         if (key.ends_with(".dlg")) {
             if (!audioFileExists("sound/dialog/" + key) && !audioFileExists("sound/" + key)) return false;
-            formatted = "Audio|" + spec;
+            formatted = "Audio|" + key;
             return true;
         }
         if (key.ends_with(".fsb")) {
@@ -963,7 +969,7 @@ private:
                 for (const auto& m : assets.members) if (!found && suffixMatch(m.name)) { found = true; break; }
             }
             if (!found) return false;
-            formatted = "Audio|" + spec;
+            formatted = "Audio|" + key;
             return true;
         }
         if (!soundBank(key)) return false;
@@ -1042,7 +1048,7 @@ void prepareCustomCharacters(mods::AssetIndex& assets, const std::wstring& gameA
         bool picture = false;
         try {
             if (!f.assetDirectory.empty()) {
-                preparePrivateAssetDirectory(assets, f.modPath, f.assetDirectory, std::to_string(f.sku), f.assetAliases);
+                preparePrivateAssetDirectory(assets, gameAssets, f.modPath, f.assetDirectory, std::to_string(f.sku), f.assetAliases);
                 messages.push_back("Custom assets " + f.name + ": " + std::to_string(assets.members.size() - members.size()) + " file(s) mounted privately from its mod folder");
             }
             Builder(catalog, assets, models, f, everyWorld, messages).run();

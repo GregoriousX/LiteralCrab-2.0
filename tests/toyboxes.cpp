@@ -266,9 +266,20 @@ static int run() {
     CHECK(logged("not a Toy Box (rumpusroom_moon)"));
     CHECK(logged("1 duplicate(s) skipped"));
     CHECK(logged("5 package(s) converted"));
+    const auto unavailable = +[](const std::string&) { return false; };
+    CHECK(buildLibrary(roots, cache.wstring(), unavailable, &record).empty());
+    CHECK(buildLibrary(roots, cache.wstring(), &knownWorld, &record).size() == 4);
+    const auto cold = (root / "cold-cache").wstring();
+    CHECK(buildLibrary(roots, cold, unavailable, &record).empty());
+    CHECK(buildLibrary(roots, cold, &knownWorld, &record).size() == 4);
     // Unchanged packages come from the cache; a removed package leaves no cache files.
     messages.clear();
     fs::remove(root / "toyboxes" / "duplicate.zip");
+    if (!library.empty()) {
+        const auto old = library.front().files[0];
+        CHECK(buildLibrary(roots, cache.wstring(), &knownWorld, &record, 5000, false).size() == 4);
+        CHECK(fs::exists(old));
+    }
     library = buildLibrary(roots, cache.wstring(), &knownWorld, &record);
     CHECK(library.size() == 4);
     CHECK(logged("0 package(s) converted"));
@@ -351,8 +362,31 @@ static int run() {
     return failures ? 1 : 0;
 }
 
-int main() {
+// The loopback fixture offers a changed package at the byte cap, then removes it.
+static int mirrorTest(const std::wstring& url) {
+    const auto mirror = fs::path(LITERALCRAB_TEST_ROOT) / ("mirror_" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(mirror);
+    ServerLimits limits;
+    limits.maxMirror = 8;
+    const auto sync = [&] { return syncServers({url}, mirror.wstring(), &record, limits); };
+    CHECK(sync());
+    fs::path package;
+    for (const auto& file : fs::recursive_directory_iterator(mirror))
+        if (file.path().extension() == ".zip") package = file.path();
+    CHECK(!package.empty());
+    CHECK(!sync());
+    std::string contents;
+    std::ifstream(package, std::ios::binary) >> contents;
+    CHECK(contents == "original");
+    CHECK(sync());
+    CHECK(!fs::exists(package));
+    CHECK(!sync());
+    return failures ? 1 : 0;
+}
+
+int wmain(int argc, wchar_t** argv) {
     try {
+        if (argc == 3 && std::wstring_view(argv[1]) == L"--mirror") return mirrorTest(argv[2]);
         return run();
     } catch (const std::exception& failure) {
         std::printf("FAIL: unexpected exception: %s\n", failure.what());

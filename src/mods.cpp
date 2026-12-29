@@ -101,7 +101,9 @@ bool installMods(HMODULE host) {
         addTrafficDistance(index, moving);
         addParkedCarDistance(index, parked);
         if ((moving || parked) && !builtinDisabled("traffic_fade")) installTrafficFade(host, moving, parked);
+        bool shareMenus = false;
         if (toyBoxShareActive()) {
+            const auto before = index.scripts.size();
             index.addBuiltinPatch({"presentation/toyboxselectmenu.lua"}, "toybox_share",
                 std::string(toyBoxShareMenuPatch), "{}");
             index.addBuiltinPatch({"presentation/playsetselectmenu.lua"}, "toybox_share_playset",
@@ -110,6 +112,7 @@ bool installMods(HMODULE host) {
                 std::string(toyBoxShareCategoriesPatch), "{}");
             index.addBuiltinPatch({"presentation/gameload.lua", "presentation/gamesaveloadugcbase.lua"}, "toybox_share_catalogue",
                 std::string(toyBoxShareCataloguePatch), "{}");
+            shareMenus = index.scripts.size() == before + 4;
         }
         installCustomCharacters(host, index, figures);
         if (config().mods && !builtinDisabled("custom_audio") && !figures.empty()) {
@@ -157,7 +160,7 @@ bool installMods(HMODULE host) {
             return false;
         }
         bind(api.loadBuffer, reinterpret_cast<std::uintptr_t>(original));
-        if (toyBoxShareActive()) {
+        if (shareMenus) {
             bindToyBoxCatalogue(api);
             api.adapters.push_back({"ToyBoxes",&toyBoxCatalogue});
         }

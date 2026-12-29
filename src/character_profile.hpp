@@ -6,6 +6,12 @@
 
 namespace crabe::di2 {
 struct CharacterProfile {
+    static constexpr std::uint32_t wheelCall = 0x8F127E, zoneBool = 0xCB4A70;
+    static constexpr std::uint32_t component = 0x37AFB0, carInventory = 0x1262730, worldPlayset = 0x11E0AF8;
+    static constexpr const char* wheelAction = "83 EC 18 53 56 8B D9";
+    static constexpr const char* wheelActor = "8B 43 0C 8B 40 04 8B 48 04 57 51";
+    static constexpr const char* componentPattern = "8B 89 F0 00 00 00 85 C9 74 05 E9";
+    static constexpr const char* boolPattern = "83 EC 08 8B 54 24 10 8D 04 24 50";
     // Native matcher returns bool in AL; the rest of EAX is not defined.
     using MatchFn = bool(__thiscall*)(void*, void*, void*, int*);
     using SkuFn = bool(__thiscall*)(void*, int, int*);

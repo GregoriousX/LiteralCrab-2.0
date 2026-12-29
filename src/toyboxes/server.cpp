@@ -15,6 +15,13 @@ namespace {
     constexpr std::size_t maxListing = 4u << 20, maxPages = 1000, maxDepth = 8;
     constexpr DWORD maxRedirects = 3;
 
+    struct PathLess {
+        bool operator()(const std::wstring& a, const std::wstring& b) const noexcept {
+            return _wcsicmp(a.c_str(), b.c_str()) < 0;
+        }
+    };
+    using KeptPaths = std::set<std::wstring, PathLess>;
+
     struct Handle {
         HINTERNET value{};
         Handle() = default;
@@ -182,24 +189,26 @@ namespace {
             else if (url.back() == L'/') crawl(session, base, url, depth + 1, visited, packages, listed, cap, log, deadline, complete);
         }
     }
-    void removeOthers(const std::wstring& folder, const std::set<std::wstring>& keep) {
-        if (!safeCachePath(folder)) return;
+    bool removeOthers(const std::wstring& folder, const KeptPaths& keep) {
+        if (!safeCachePath(folder)) return false;
         WIN32_FIND_DATAW item{};
         const HANDLE find = FindFirstFileExW((folder + L"\\*").c_str(), FindExInfoBasic, &item, FindExSearchNameMatch, nullptr, 0);
-        if (find == INVALID_HANDLE_VALUE) return;
+        if (find == INVALID_HANDLE_VALUE) return false;
+        bool removed = false;
         do {
             const std::wstring name = item.cFileName;
             if (name == L"." || name == L"..") continue;
             if (item.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
             const auto path = folder + L"\\" + name;
             if (item.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                removeOthers(path, keep);
+                removed |= removeOthers(path, keep);
                 RemoveDirectoryW(path.c_str());  // Only succeeds when empty.
             } else if (!keep.count(path)) {
-                DeleteFileW(path.c_str());
+                if (DeleteFileW(path.c_str()) && endsWithZip(name)) removed = true;
             }
         } while (FindNextFileW(find, &item));
         FindClose(find);
+        return removed;
     }
     void createFolders(const std::wstring& path) {
         for (auto at = path.find(L'\\', 3); at != std::wstring::npos; at = path.find(L'\\', at + 1))
@@ -247,7 +256,7 @@ bool syncServers(const std::vector<std::wstring>& urls, const std::wstring& fold
     option = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     WinHttpSetOption(session.value, WINHTTP_OPTION_REDIRECT_POLICY, &option, sizeof(option));
     const auto deadline = GetTickCount64() + limits.maxSeconds * 1000ull;
-    std::set<std::wstring> keep;
+    KeptPaths keep;
     std::uint64_t mirrored = 0;  // Bytes of the packages kept so far.
     auto diskBytes=diskSize(folder,limits.maxMirror);
     bool changed = false, complete = true;
@@ -303,8 +312,7 @@ bool syncServers(const std::vector<std::wstring>& urls, const std::wstring& fold
         const auto keepOld = [&](const std::wstring& path) {
             const auto size = localSize(path);
             if (size != ~0ull && size <= limits.maxPackage && mirrored + size <= limits.maxMirror) {
-                keep.insert(path);
-                mirrored += size;
+                if (keep.insert(path).second) mirrored += size;
             }
         };
         for (const auto& url : packages) {
@@ -336,6 +344,7 @@ bool syncServers(const std::vector<std::wstring>& urls, const std::wstring& fold
             const auto room = (std::min)(limits.maxPackage, limits.maxMirror > diskBytes ? limits.maxMirror - diskBytes : 0);
             if (response.length != ~0ull && response.length > room) {
                 ++refused;
+                keepOld(path);  // Keep the last good copy when the temporary file cannot fit.
                 log("Toy Boxes: %s refused (%llu MB; the limit left is %llu MB).", utf8(decode(url)).c_str(),
                     static_cast<unsigned long long>(response.length >> 20), static_cast<unsigned long long>(room >> 20));
                 continue;
@@ -364,7 +373,7 @@ bool syncServers(const std::vector<std::wstring>& urls, const std::wstring& fold
             packages.size(), downloaded, failed, refused);
     }
     // Packages a reachable server dropped are removed; an unreachable server keeps its copies.
-    if (complete) removeOthers(folder, keep);
+    if (complete) changed |= removeOthers(folder, keep);
     return changed;
 }
 }

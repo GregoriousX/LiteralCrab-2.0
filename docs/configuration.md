@@ -1,4 +1,4 @@
-# LiteralCrab.ini · 1.0.0
+# LiteralCrab.ini · 1.0.1
 
 [README](../README.md) · [Default INI](../LiteralCrab.ini) · [Troubleshooting](troubleshooting.md)
 
@@ -90,7 +90,7 @@ Opcjonalny klucz diagnostyczny `DisableBuiltin` jest domyślnie pusty. Oddzielaj
 | Key | Default | English | Polski |
 | --- | --- | --- | --- |
 | `CharactersInAnyPlayset` | `0` | **M** [Visitors in story worlds and Toy Box Games](character-freedom.md) | **M** Goście w światach fabularnych i Toy Box Games |
-| `UnlockSkillsKey` | `off` | F1–F12, A–Z or 1–9. Level 20 and all skills | F1–F12, A–Z lub 1–9. Poziom 20 i wszystkie umiejętności |
+| `UnlockSkillsKey` | `off` | F1–F12, A–Z or 1–9. Level 20 and all skills for player 1 only | F1–F12, A–Z lub 1–9. Poziom 20 i wszystkie umiejętności tylko dla gracza 1 |
 | `TraceCharacterFreedom` | `0` | Trace swaps, contacts and exceptions | Loguj zmiany postaci, trafienia i wyjątki |
 
 **Back up saves first.** Pressing the configured key saves the upgrade immediately. Setting `off` prevents further use. Unused skill resets remain available.

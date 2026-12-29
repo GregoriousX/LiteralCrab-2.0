@@ -185,6 +185,20 @@ static void dataTests() {
     CHECK(encryptFigureNumber(1000900, 91).size() == 16 && customFigureGatewayMarker().size() == 16);
     CHECK(stockFigures().size() == 90 && templateFigure("av_buzz") && !templateFigure("AV_McQueen") && !templateFigure("nobody"));
 
+    {
+        mods::AssetIndex index;
+        ResourceAliases aliases;
+        const auto mount = [&](const char* folder, const char* data) {
+            write(root / folder / "sound/shared.fev", data);
+            preparePrivateAssetDirectory(index, (root / "game").wstring(), root.wstring(), folder, folder, aliases);
+        };
+        mount("first", "FEV");
+        mount("second", "FEV");
+        bool rejected = false;
+        try { mount("third", "different"); } catch (const std::runtime_error&) { rejected = true; }
+        CHECK(rejected && index.members.size() == 1 && index.redirects.size() == 1);
+        CHECK(index.members[0].generated && *index.members[0].generated == "FEV");
+    }
     // Pictures: legacy DDS in, one level of A8R8G8B8 out.
     std::string dds(128 + 8 * 8 * 4, '\xff');
     const auto word = [&](std::size_t at, std::uint32_t value) { std::memcpy(dds.data() + at, &value, 4); };
@@ -195,7 +209,7 @@ static void dataTests() {
         write(root / "dds/textures/0123456789abcdef.dds", image);
         mods::AssetIndex index;
         ResourceAliases aliases;
-        try { preparePrivateAssetDirectory(index, root.wstring(), "dds", "test", aliases); }
+        try { preparePrivateAssetDirectory(index, (root / "game").wstring(), root.wstring(), "dds", "test", aliases); }
         catch (const std::runtime_error&) {
             CHECK(index.members.empty() && index.redirects.empty() && aliases.empty());
             return false;
@@ -907,7 +921,7 @@ ToolSetTable = {
             for (const auto& [gadget, _] : holly.table("AgentGadgets")->fields) CHECK(dna->table("AgentGadgets")->field(gadget));
             CHECK(text({"AgentGadgets", "Progression", "FileName"}) == g.treeName && text({"AgentGadgets", "Avatar", "iconName"}) == f.hudIcon &&
                 text({"AgentGadgets", "AnimTree", "AnimTreeProjectFile"}) == "Car.animtreeproject" && !text({"Components", "CarsWeaponInventory", "defaultWeaponName"}).empty());
-            CHECK(!g.engineAudio.empty());
+            CHECK(f.playset == "Cars" && !g.engineAudio.empty());
             if (f.name == "Finn") CHECK(g.engineAudio == "av_holly_engine");
             if (f.name == "MaterTpl" || f.name == "MaterOwn") CHECK(g.engineAudio == "av_mater_engine");
             if (f.name == "McQueenTpl") CHECK(g.engineAudio == "av_mcqueen_engine");
@@ -949,6 +963,12 @@ ToolSetTable = {
         CHECK(evaluate(state, "car.Type == holly.Type and car.SubType == holly.SubType and #DataMap.Actor.lcr_finn.Files > 5"));
         lua_close(state);
     }
+    loaded = load([](const fs::path& folder) {
+        write(folder / "restricted/mod.ini", manifest("Name=Restricted\nSource=av_cars_finn\nTemplate=AV_Holly\nPlayset=Avengers\n"));
+    });
+    index = prepare(loaded, false);
+    CHECK(loaded.figures.size() == 1 && loaded.figures.front().playset == "Cars" &&
+        loaded.figures.front().gameplay.rows.size() == 1 && loaded.figures.front().gameplay.rows.front().world == "toybox");
     // An author's own picture, named and placed the ways people do it. A PNG is enough.
     const std::string png(PNG_RGBA, PNG_RGBA_SIZE), paletted(PNG_PAL, PNG_PAL_SIZE);
     const auto pixels = pngToDds(png);
@@ -1047,7 +1067,7 @@ ToolSetTable = {
     // unlisted trn_clu.fev, .dlg/.fsb PreloadFiles and custom sound/ files in AssetDirectory.
     loaded = load([](const fs::path& folder) {
         write(folder / "bear/mod.ini", manifest("Name=Bear\nSource=brv_be_shielded\nTemplate=AVG_Thor\n"
-            "[Character.Gameplay]\nPreloadFiles=Audio|in2_witch_brave.dlg,Audio|witch_str.fsb\n"));
+            "[Character.Gameplay]\nPreloadFiles=Audio|IN2_Witch_Brave.DLG,Audio|WITCH_STR.FSB\n"));
         write(folder / "stitch_audio/mod.ini", manifest("Name=StitchAudio\nSource=av_zurg\nTemplate=LAS_Stitch\n"
             "[Character.Gameplay]\nAudio=tb_modes:las_enemies\n"));
         write(folder / "clu/mod.ini", manifest("Name=Clu\nSource=trn_clu\n"));
@@ -1061,6 +1081,8 @@ ToolSetTable = {
         write(folder / "custom_snd/files/sound/dialog/enu/lcr_custom_voice_str.fsb", "FSB");
         write(folder / "bad_snd/mod.ini", manifest("Name=BadSnd\nSource=av_zurg\nTemplate=AV_Buzz\nAssetDirectory=files\nIcon=missing.png\n"));
         write(folder / "bad_snd/files/sound/lcr_rolled_back.fev", "FEV");
+        write(folder / "shipped_snd/mod.ini", manifest("Name=ShippedSnd\nSource=av_zurg\nAssetDirectory=files\n"));
+        write(folder / "shipped_snd/files/sound/tb_modes.fev", "replacement");
     });
     index = prepare(loaded, true);
     CHECK(loaded.figures.size() == 7);
@@ -1085,6 +1107,8 @@ ToolSetTable = {
         CHECK(index.find("sound/lcr_custom_voice.fev") && index.member("sound/lcr_custom_voice.fev"));
         CHECK(index.find("sound/dialog/lcr_custom_voice.dlg") && index.find("sound/dialog/enu/lcr_custom_voice_str.fsb"));
         CHECK(!index.find("sound/lcr_rolled_back.fev") && !index.member("sound/lcr_rolled_back.fev"));
+        CHECK(!index.find("sound/tb_modes.fev") && !index.member("sound/tb_modes.fev"));
+        CHECK(contains(loaded.messages, "already shipped by the game: sound/tb_modes.fev"));
     }
 }
 

@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The unlock key against stand-ins for the game's progression functions.
+#include <windows.h>
+static bool pressedF5;
+static SHORT fakeKey(int key) { return pressedF5 && key == VK_F5 ? SHORT(0x8000) : 0; }
+static DWORD fakeFocus(HWND, DWORD* pid) { *pid = GetCurrentProcessId(); return 1; }
+#define GetAsyncKeyState fakeKey
+#define GetWindowThreadProcessId fakeFocus
 #include "../src/skill_unlock.cpp"
+#undef GetWindowThreadProcessId
+#undef GetAsyncKeyState
 #include <cstdio>
 
 using namespace crabe::di2;
@@ -17,7 +25,7 @@ static void __fastcall fakeUnlock(Progression* data, void*) {
     for (unsigned y = 0; y < data->grid->count; ++y) if (const auto* row = data->grid->rows[y])
         for (unsigned x = 0; x < row->count; ++x) if (const auto* cell = row->cells[x]; cell && cell->upgrade && cell->bit != -1) fakeSetBit(data, nullptr, cell->bit, true);
 }
-static int __fastcall fakePlayer(void*, void*, unsigned avatar) { return avatar == 7 ? 0 : -1; }
+static int __fastcall fakePlayer(void*, void*, unsigned avatar) { return avatar == 7 ? 0 : avatar == 8 ? 1 : -1; }
 static void* __cdecl fakeSound(void* out, const char*) { ++sounds; return out; }
 
 int main() {
@@ -52,10 +60,26 @@ int main() {
     // Without the key, and for avatars that are no player, only the original runs.
     key = VK_F24;
     update(&data, 0.1f);
-    Progression other{8, 0, &grid, 3, {}};
+    Progression other{9, 0, &grid, 3, {}};
     update(&other, 0.1f);
     update(nullptr, 0.1f);
     CHECK(updates == 3 && unlocks == 1 && sounds == 0 && other.level == 3);
+
+    key = VK_F5;
+    data.level = 3;
+    pressedF5 = true;
+    update(&other, 0.1f); // NPC
+    other.avatar = 8;
+    update(&other, 0.1f); // P2 updates first
+    update(&data, 0.1f);
+    update(&other, 0.1f);
+    update(&data, 0.1f);
+    CHECK(data.level == 20 && other.level == 3 && unlocks == 2 && sounds == 1);
+    pressedF5 = false;
+    update(&data, 0.1f);
+    pressedF5 = true;
+    update(&data, 0.1f);
+    CHECK(unlocks == 3 && sounds == 2);
 
     if (const char* path = std::getenv("DI2_EXE"); path && *path) {
         HMODULE image = LoadLibraryExA(path, nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE);

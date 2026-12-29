@@ -263,7 +263,7 @@ std::string customAssetPath(const CustomFigure& f, std::string_view logical) {
     return privateAssetPath(f.assetAliases, logical);
 }
 
-void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& modPath,
+void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& gameAssets, const std::wstring& modPath,
     std::string_view directory, std::string_view namespaceKey, ResourceAliases& aliases) {
     namespace fs = std::filesystem;
     if (!safePath(namespaceKey) || lower(namespaceKey) != namespaceKey || namespaceKey == "." ||
@@ -335,7 +335,15 @@ void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& 
     std::vector<mods::AssetRedirect> disk;
     for (auto& [path, data] : files) {
         const auto target = privateAssetPath(prepared, path);
-        if (assets.member(target) || assets.find(target)) throw std::runtime_error("private resource namespace already claimed: " + target);
+        if (isAudioAsset(path)) {
+            if (fs::exists(fs::path(gameAssets) / path))
+                throw std::runtime_error("sound file already shipped by the game: " + path +
+                    ". Use a unique name or put an intentional global override under assets/sound/");
+            if (const auto* existing = assets.member(target); existing && existing->generated && *existing->generated == data)
+                continue; // Identical shared bank already mounted by another figure.
+            if (assets.member(target) || assets.find(target))
+                throw std::runtime_error("another mod supplies this sound file: " + path + ". Use a unique name");
+        } else if (assets.member(target) || assets.find(target)) throw std::runtime_error("private resource namespace already claimed: " + target);
         const auto original = data;
         if (path.ends_with(".dnax")) data = remapDna(std::move(data), prepared);
         if (path.ends_with(".sx")) data = remapScript(std::move(data), prepared);

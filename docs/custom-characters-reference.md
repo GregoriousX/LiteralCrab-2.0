@@ -333,7 +333,7 @@ assets/ui/icons/hud_playericons_lcr_zurg.mtb        HUD, 128x128
 
 ### Private files
 
-Files in the mod's `assets` folder replace files of the game for everyone. Files that belong to one character go into a folder of any other name, which `AssetDirectory` names. Without that setting, the loader uses the first existing folder in this order, `character-assets` then `files`. They are visible to that character only. Two mods can supply different files under the same path.
+Files in the mod's `assets` folder replace files of the game for everyone. Files that belong to one character go into a folder of any other name, which `AssetDirectory` names. Without that setting, the loader uses the first existing folder in this order, `character-assets` then `files`. Except for audio, these files are private to the character. Two mods can supply different private files under the same path.
 
 Inside the folder, use the game's paths, and use the same paths in the manifest and DNA. Files you do not supply come from the game.
 
@@ -345,7 +345,7 @@ Inside the folder, use the game's paths, and use the same paths in the manifest 
 - Broken pieces keep the original textures.
 - Every shader that an `.mtb` names must exist in this game. Models made for 1.0 often use others and are refused, because a missing shader could crash the game.
 - Paths in `.dnax` and `.sx` files are redirected. Other files are served unchanged.
-- Audio files under `sound/` (`.fev`, `.fsb`, `.dlg`, `.name`) are mounted at the engine's `assets/sound/` root so FMOD can open them. Custom `.fev` projects, groups and `.fsb` banks not listed in the executable's static audio memory tables (as well as shipped unlisted banks such as `trn_clu.fev`) load via the audio heap-reserve check. Keep `.fev`/`.fsb` filenames short (under 31 characters).
+- Audio files under `sound/` (`.fev`, `.fsb`, `.dlg`, `.name`) are mounted at the engine's `assets/sound/` root so FMOD can open them. Use unique paths. Characters can share byte-identical audio files. A conflict with another bank or a shipped file rejects the character. For deliberate global replacements, use the mod's `assets/sound/` folder. Custom `.fev` projects, groups and `.fsb` banks not listed in the executable's static audio memory tables (as well as shipped unlisted banks such as `trn_clu.fev`) load via the audio heap-reserve check. Keep `.fev`/`.fsb` filenames short (under 31 characters).
 
 ### Characters that are not in the game
 
@@ -416,6 +416,8 @@ The loader prepares every accepted character for Toy Boxes. For the story play s
 
 - **`[Gameplay] CharactersInAnyPlayset=1`** in `LiteralCrab.ini`, which is the player's choice. Every custom character is then offered in every play set, like the shipped figures. See [Characters in any playset](character-freedom.md). This is the recommended way.
 - **`Playset=Avengers`** in the manifest (or `SpiderMan`, `Guardians`, or several separated by commas). This works without that option, but only where the template itself belongs to the play set. `ToyBox` is accepted and changes nothing.
+
+Custom cars use the native `Cars` classification so the game can enforce car restrictions. The loader ignores manual `Playset` assignments for cars. Use `CharactersInAnyPlayset=1` for story worlds.
 
 ### Log messages
 
@@ -516,7 +518,7 @@ Większy przykład to [Zurg](#examples) z ciałem i umiejętnościami Buzza, wi�
 - **Szablon** (`Template`) to figurka z gry, która użycza ciała, ruchów, narzędzi i umiejętności. Bez tego ustawienia loader wybiera figurkę z największą liczbą wspólnych animacji albo z najbliższym szkieletem.
 - **Ciało** (`Body`): postać, która już jest grywalna, zachowuje swoje. Każda inna dostaje ciało szablonu z własnym modelem, głosem, częściami i skalą.
 - **Model** (`Animations`, `AnimationTemplate`) dostaje brakujące animacje albo całą listę szablonu. Animacje nie są dopasowywane do proporcji, więc wybierz szablon o podobnej budowie.
-- **Narzędzia, umiejętności i dźwięki** są prywatnymi kopiami. Oryginalne postacie zachowują swoje. Pliki audio (`.fev`, `.fsb`, `.dlg`, `.name`) umieszczone w `sound/` wewnątrz `AssetDirectory` są udostępniane w korzeniu `assets/sound/`, a banki spoza statycznej tabeli pamięci gry (własne oraz nieujęte fabryczne, np. `trn_clu.fev`) ładują się z kontrolą wolnej pamięci sterty audio. Własne samochody bez własnego zdarzenia `<actor>_engine` automatycznie używają dźwięku silnika z szablonu (z preloadem `cars_mater_monster.fev` dla `AV_Mater`), z zachowaniem priorytetu dla własnych dźwięków silnika.
+- **Narzędzia i umiejętności** są prywatnymi kopiami. Dźwięki mają wspólny katalog. Używaj unikalnych ścieżek. Postacie mogą współdzielić identyczne pliki. Konflikt z innym bankiem lub plikiem gry powoduje odrzucenie postaci. Celowe globalne podmiany umieść w `assets/sound/` moda. Pliki audio (`.fev`, `.fsb`, `.dlg`, `.name`) umieszczone w `sound/` wewnątrz `AssetDirectory` są udostępniane w korzeniu `assets/sound/`, a banki spoza statycznej tabeli pamięci gry (własne oraz nieujęte fabryczne, np. `trn_clu.fev`) ładują się z kontrolą wolnej pamięci sterty audio. Własne samochody bez własnego zdarzenia `<actor>_engine` automatycznie używają dźwięku silnika z szablonu (z preloadem `cars_mater_monster.fev` dla `AV_Mater`), z zachowaniem priorytetu dla własnych dźwięków silnika.
 - **Obrazki** w portalu, na ekranie odradzania i w HUD powstają z jednego pliku (`Icon`).
 
 Postać, która nie może działać, jest odrzucana w całości, a log podaje powód. Pozostałe mody działają dalej.
@@ -571,7 +573,7 @@ Bez własnego pliku `.bent` animacje pochodzą z szablonu. Własny `.bent` z blo
 
 ### Zestawy fabularne
 
-W Toy Boksie działa każda własna postać. W zestawach fabularnych najlepiej włączyć `[Gameplay] CharactersInAnyPlayset=1`. Bez tej opcji postać można wpisać do zestawu przez `Playset=`, ale tylko tam, gdzie należy jej szablon.
+W Toy Boksie działa każda własna postać. W zestawach fabularnych najlepiej włączyć `[Gameplay] CharactersInAnyPlayset=1`. Bez tej opcji postać można wpisać do zestawu przez `Playset=`, ale tylko tam, gdzie należy jej szablon. Samochody automatycznie dostają oznaczenie `Cars`, żeby gra mogła stosować ograniczenia dla aut. Dla nich loader ignoruje ręczne `Playset`. W zestawach fabularnych użyj `CharactersInAnyPlayset=1`.
 
 ### Ograniczenia
 

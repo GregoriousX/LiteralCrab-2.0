@@ -4,6 +4,7 @@
 namespace crabe::di2 {
 inline constexpr std::string_view toyBoxShareMenuPatch = R"lua(
 local menu, _, log = ...
+if not LiteralCrab.has("ToyBoxes") then return end
 if type(menu) ~= "table" or type(menu.GetItems) ~= "function" then
     log("FALLBACK: Toy Box menu not found; Toy Box Share has no entry")
     return
@@ -34,6 +35,7 @@ log("APPLIED: Toy Box Share entry in the Toy Box menu")
 
 inline constexpr std::string_view toyBoxSharePlaysetPatch = R"lua(
 local menu, _, log = ...
+if not LiteralCrab.has("ToyBoxes") then return end
 if type(menu) ~= "table" or type(menu.BuildList) ~= "function" or type(menu.SelectItem) ~= "function" then
     log("FALLBACK: DI2 Toy Box submenu ABI differs") return
 end
@@ -63,6 +65,7 @@ log("APPLIED: Toy Box Share entry in DI2 PlaysetSelectMenu")
 
 inline constexpr std::string_view toyBoxShareCategoriesPatch = R"lua(
 local menu, _, log = ...
+if not LiteralCrab.has("ToyBoxes") then return end
 if type(menu) ~= "table" or type(menu.Initialize) ~= "function" or type(menu.CheckOnline) ~= "function" or
     type(menu.SelectItem) ~= "function" then
     log("FALLBACK: DI2 catalogue categories ABI differs") return
@@ -117,19 +120,26 @@ if rawget(menu, "literalCrabSaveList") then return end
 rawset(menu, "literalCrabSaveList", true)
 local clearList, updateListIndex, updateUIList, updatePagingInfo =
     menu.ClearList, menu.UpdateListIndex, menu.UpdateUIList, menu.UpdatePagingInfo
-local function imported(data)
+local function imported(self, data)
     local slot = type(data) == "table" and tonumber(data.slotset)
-    return slot ~= nil and LiteralCrab.ToyBoxes("imported", slot) == true
+    if slot == nil then return false end
+    if not self.literalCrabImported then
+        self.literalCrabImported = LiteralCrab.ToyBoxes("imported") or {}
+    end
+    return self.literalCrabImported[slot] == true
 end
 menu.ClearList = function(self, ...)
+    self.literalCrabAllowed = nil
+    self.literalCrabImported = nil
     if not self.literalCrabCatalogue then self.literalCrabSkipped = 0 end
     return clearList(self, ...)
 end
 menu.UpdateListIndex = function(self, data, ...)
-    if self.literalCrabCatalogue or not imported(data) then return updateListIndex(self, data, ...) end
+    if self.literalCrabCatalogue or not imported(self, data) then return updateListIndex(self, data, ...) end
     self.literalCrabSkipped = (self.literalCrabSkipped or 0) + 1
 end
 menu.UpdateUIList = function(self, data, ...)
+    self.literalCrabImported = nil
     local skipped = self.literalCrabSkipped or 0
     if self.literalCrabCatalogue or skipped == 0 or type(data) ~= "table" then return updateUIList(self, data, ...) end
     local copy = {}
@@ -179,19 +189,21 @@ menu.onEnter = function(self, ...)
     return onEnter(self, ...)
 end
 menu.RequestList = function(self, ...)
-    if self.literalCrabCatalogue then
-        self.literalCrabAllowed = {}
-        for _, box in ipairs(LiteralCrab.ToyBoxes(self.literalCrabCatalogue) or {}) do
-            self.literalCrabAllowed[box.slotset] = true
-        end
-    end
+    self.literalCrabAllowed = nil
     -- Populate the native SaveInfo array as well as the UI. The native loader and screenshot
     -- reader require its original index; a Lua-only list could pass a stale cloud index.
     return requestList(self, ...)
 end
 menu.UpdateListIndex = function(self, data, ...)
     if not self.literalCrabCatalogue then return updateListIndex(self, data, ...) end
-    if not self.literalCrabAllowed or not self.literalCrabAllowed[tonumber(data.slotset)] then return end
+    -- The native request may have just finished scanning a different profile.
+    if not self.literalCrabAllowed then
+        self.literalCrabAllowed = {}
+        for _, box in ipairs(LiteralCrab.ToyBoxes(self.literalCrabCatalogue) or {}) do
+            self.literalCrabAllowed[box.slotset] = true
+        end
+    end
+    if not self.literalCrabAllowed[tonumber(data.slotset)] then return end
     local dense = #self.listData
     local copy = {}
     for key, value in pairs(data) do copy[key] = value end
@@ -209,6 +221,7 @@ menu.UpdatePagingInfo = function(self, ...)
 end
 menu.UpdateUIList = function(self, data, ...)
     if not self.literalCrabCatalogue then return updateUIList(self, data, ...) end
+    self.literalCrabAllowed = nil
     local copy = {}
     for key, value in pairs(data) do copy[key] = value end
     copy.count, copy.maxCount = #self.listData, #self.listData
@@ -226,15 +239,52 @@ menu.GetDetailsButtonLegend = function(self, ...)
     if self.literalCrabCatalogue then return "Btn_Legend_PlayLevel,Btn_Legend_Back" end
     return getDetailsButtonLegend(self, ...)
 end
-local getScrollBarOverrideListLength, getScrollBarOverrideListTop =
-    menu.GetScrollBarOverrideListLength, menu.GetScrollBarOverrideListTop
-menu.GetScrollBarOverrideListLength = function(self, ...)
-    if self.literalCrabCatalogue then return #self.listData end
-    return getScrollBarOverrideListLength(self, ...)
+-- Poll on the screen thread so dragging survives the row controls taking mouse focus.
+local movieLoaded, onExit, selectItem = menu.MovieLoaded, menu.onExit, menu.SelectItem
+menu.MovieLoaded = function(self, ...)
+    local result = movieLoaded(self, ...)
+    if not self.literalCrabTimer then
+        self.literalCrabTimer = self:ScheduleTimer("REPEAT", 0.025, "LiteralCrabDrag")
+    end
+    return result
 end
-menu.GetScrollBarOverrideListTop = function(self, ...)
-    if self.literalCrabCatalogue then return 1 end
-    return getScrollBarOverrideListTop(self, ...)
+menu.onExit = function(self, ...)
+    if self.literalCrabTimer then self:RemoveTimer(self.literalCrabTimer) end
+    self.literalCrabTimer, self.literalCrabHeld, self.literalCrabGrab = nil, nil, nil
+    return onExit(self, ...)
+end
+menu.SelectItem = function(self, ...)
+    if self.literalCrabGrab then return end
+    return selectItem(self, ...)
+end
+menu.LiteralCrabDrag = function(self)
+    local count, visible = #self.listData, self.numVisibleElements or 10
+    if count <= visible or self.UGCBase_Loading then
+        self.literalCrabHeld, self.literalCrabGrab = nil, nil
+        return
+    end
+    local y, inside = LiteralCrab.ToyBoxes("drag")
+    if not y then
+        self.literalCrabHeld, self.literalCrabGrab = nil, nil
+        return
+    end
+    local last = count - visible
+    if not self.literalCrabHeld then
+        self.literalCrabHeld = true
+        if not inside then return end
+        local top = math.max(0, math.min(last, (tonumber(self.selectedId) or 1) - 1 - (tonumber(self.visibleIndex) or 0)))
+        local offset = y * count / 1000 - top
+        self.literalCrabGrab = offset >= 0 and offset <= visible and offset or visible / 2
+        self.literalCrabTop = top
+        log("DRAG: Load Game rows=" .. tostring(count))
+    end
+    if not self.literalCrabGrab then return end
+    local top = math.max(0, math.min(last, math.floor(y * count / 1000 - self.literalCrabGrab + 0.5)))
+    if top == self.literalCrabTop then return end
+    self.literalCrabTop, self.startId, self.visibleIndex = top, top + 1, 0
+    self:Rebuild()
+    self:UpdateDetailsPanelData()
+    self:RequestScreenShot(top + 1)
 end
 local listPage = menu.ListPage
 menu.ListPage = function(self, ...)

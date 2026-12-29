@@ -60,14 +60,6 @@ namespace {
             crabe::di2::log("REFUSED: engine hooks could not be installed.");
             return;
         }
-        crabe::di2::installGamma(host);
-        crabe::di2::installStartup(host);
-        crabe::di2::installHostTimeout(host);
-        crabe::di2::installControllerSearchSkip(host);
-        crabe::di2::installCamera(host);
-        crabe::di2::installDetailDistance(host);
-        crabe::di2::installPropDistance(host);
-        crabe::di2::installController(host);
         if (!crabe::di2::installDisplayHooks(host, crabe::di2::config())) {
             crabe::di2::removeDisplayHooks();
             crabe::di2::removeEngineHooks();
@@ -77,12 +69,21 @@ namespace {
         HMODULE pinned{};
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&initialize), &pinned);
+        crabe::di2::installGamma(host);
+        crabe::di2::installStartup(host);
+        crabe::di2::installHostTimeout(host);
+        crabe::di2::installControllerSearchSkip(host);
+        crabe::di2::installCamera(host);
+        crabe::di2::installDetailDistance(host);
+        crabe::di2::installPropDistance(host);
+        crabe::di2::installController(host);
         // Before Toy Box Share: both watch CreateFileA, and that one may undo its own hook.
         crabe::di2::installPreload(host);
         crabe::di2::installMessageBudget(host);
         crabe::di2::installSleeplessWindow(host);
         crabe::di2::installToyBoxShare(host, crabe::di2::config());
-        crabe::di2::installMods(host);
+        const bool scriptsReady = crabe::di2::installMods(host);
+        crabe::di2::startToyBoxShare(scriptsReady);
         crabe::di2::installSkillUnlock(host, crabe::di2::config().unlockSkillsKey);
         crabe::di2::log("READY: DI2 display hooks installed before engine startup.");
         crabe::di2::flushLog();

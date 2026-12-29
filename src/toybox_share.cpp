@@ -28,6 +28,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace crabe::di2 {
@@ -131,13 +132,13 @@ namespace {
     }
     DWORD WINAPI worker(void*) {
         try {
-        publish(toyboxes::buildLibrary(roots(), cacheFolder, &worldInstalled, &log, maximum));
-        SetEvent(ready);
-        // The first listing waits briefly for the servers. Packages that arrive later appear at the
-        // game's next listing, after any save, or at the next start.
-        CreateDirectoryW((cacheFolder + L"\\servers").c_str(), nullptr);
-        if (toyboxes::syncServers(servers, cacheFolder + L"\\servers", &log, serverLimits))
             publish(toyboxes::buildLibrary(roots(), cacheFolder, &worldInstalled, &log, maximum));
+            SetEvent(ready);
+            // The first listing waits briefly for the servers. Packages that arrive later appear at the
+            // game's next listing, after any save, or at the next start.
+            CreateDirectoryW((cacheFolder + L"\\servers").c_str(), nullptr);
+            if (toyboxes::syncServers(servers, cacheFolder + L"\\servers", &log, serverLimits))
+                publish(toyboxes::buildLibrary(roots(), cacheFolder, &worldInstalled, &log, maximum, false));
         } catch (const std::exception& error) {
             log("Toy Box Share: library worker failed: %s.", error.what());
         } catch (...) { log("Toy Box Share: library worker failed; native saves retained."); }
@@ -153,6 +154,33 @@ namespace {
         int file{};
         bool available{};
     };
+    bool samePrefix(const char* a, const char* b, std::size_t length) noexcept {
+        for (std::size_t i = 0; i < length; ++i) {
+            char ca = a[i], cb = b[i];
+            if (!ca || !cb) return false;
+            if (ca == '/') ca = '\\';
+            if (cb == '/') cb = '\\';
+            if (ca >= 'A' && ca <= 'Z') ca = static_cast<char>(ca + 32);
+            if (cb >= 'A' && cb <= 'Z') cb = static_cast<char>(cb + 32);
+            if (ca != cb) return false;
+        }
+        return true;
+    }
+    bool saveProfileFolder(const char* path, std::string_view& folder) noexcept {
+        if (!path || !saveFolderKnown.load(std::memory_order_acquire)) return false;
+        const auto parentLength = saveFolderLength - 6; // user0\, user1\, ... or win32\.
+        if (!samePrefix(path, saveFolder, parentLength) ||
+            strnlen_s(path, saveFolderLength + 1) < saveFolderLength + 1)
+            return false;
+        const auto user = path + parentLength;
+        if ((!(!_strnicmp(user, "user", 4) && user[4] >= '0' && user[4] <= '3') && _strnicmp(user, "win32", 5)) ||
+            (user[5] != '\\' && user[5] != '/'))
+            return false;
+        const char* name = path + saveFolderLength;
+        if (std::strchr(name, '\\') || std::strchr(name, '/')) return false;
+        folder = std::string_view(path, saveFolderLength);
+        return true;
+    }
     bool nativeSlotExists(unsigned slot, std::string_view folder) {
         const auto first=reinterpret_cast<HANDLE(WINAPI*)(LPCSTR,LPWIN32_FIND_DATAA)>(findFirstImport.original);
         const auto next=reinterpret_cast<BOOL(WINAPI*)(HANDLE,LPWIN32_FIND_DATAA)>(findNextImport.original);
@@ -175,22 +203,32 @@ namespace {
         }
         return false;
     }
-    bool parseName(const char* name, Virtual& out) {
-        int file;
+    unsigned saveSlot(const char* name, int& file, char& letter) noexcept {
         const char* digits;
         if (!_strnicmp(name,"EHRR",4)) { file=1; digits=name+4; }
         else if (!_strnicmp(name,"ERR",3)) { file=3; digits=name+3; }
         else if (!_strnicmp(name,"SHRR",4)) { file=1; digits=name+4; }
         else if (!_strnicmp(name,"SCRR",4)) { file=2; digits=name+4; }
         else if (!_strnicmp(name,"SRR",3)) { file=0; digits=name+3; }
-        else return false;
-        if (*digits < '0' || *digits > '9') return false;
-        char* end{};
-        const auto slot = std::strtoul(digits, &end, 10);
+        else return 0;
+        if (*digits < '0' || *digits > '9') return 0;
+        unsigned long slot = 0;
+        const char* end = digits;
+        while (*end >= '0' && *end <= '9') {
+            slot = slot * 10 + static_cast<unsigned long>(*end - '0');
+            if (slot > 1000000u) return 0;
+            ++end;
+        }
         // DI2 letters are world slots, not A/B generations. Serve only world A (slot 0),
         // plus the set header; reserve other worlds against accidental writes.
-        const char letter=static_cast<char>(*end >= 'a' && *end <= 'z' ? *end-32 : *end);
-        if (*end && (!(letter >= 'A' && letter <= 'Z') || end[1])) return false;
+        letter=static_cast<char>(*end >= 'a' && *end <= 'z' ? *end-32 : *end);
+        if (*end && (!(letter >= 'A' && letter <= 'Z') || end[1])) return 0;
+        return static_cast<unsigned>(slot);
+    }
+    bool parseName(const char* name, Virtual& out) {
+        char letter{};
+        int file{};
+        const auto slot = saveSlot(name, file, letter);
         if (slot < firstVirtualSlot) return false;
         out.library = current();
         if (!out.library || slot - firstVirtualSlot >= out.library->size()) return false;
@@ -199,34 +237,134 @@ namespace {
         out.available = file==3 || !_strnicmp(name,"EHRR",4) ? !letter : letter=='A';
         return true; // Namespace ownership includes hidden slots and absent screenshots.
     }
-    // Hot path for every file the game opens: one length check and one prefix comparison.
-    bool virtualPath(const char* path, Virtual& out) {
-        if (!path || !saveFolderKnown.load(std::memory_order_acquire)) return false;
-        const auto parentLength=saveFolderLength-6; // user0\, user1\, ... or win32\.
-        if (_strnicmp(path,saveFolder,parentLength) || strnlen_s(path,saveFolderLength+2)<saveFolderLength+2) return false;
-        const auto user=path+parentLength;
-        if ((!(!_strnicmp(user,"user",4) && user[4]>='0' && user[4]<='3') && _strnicmp(user,"win32",5)) ||
-            (user[5]!='\\' && user[5]!='/')) return false;
-        const char* name = path + saveFolderLength;
-        if (std::strchr(name, '\\') || std::strchr(name, '/') || !parseName(name, out)) return false;
-        // A real file of that name (none is expected) wins.
-        const auto slot = firstVirtualSlot + static_cast<unsigned>(out.toybox - out.library->data());
-        return !nativeSlotExists(slot,std::string_view(path,saveFolderLength));
-    }
 
-    // Listings of the save folder in progress, by find handle.
+    // Listings of the save folder in progress, by find handle, plus per-profile native slot
+    // collision sets invalidated when native save files are created or deleted.
+    using Slots = std::unordered_set<unsigned>;
+    using Signatures = std::unordered_set<std::uint64_t>;
+    struct ProfileSlots {
+        std::string key;
+        std::string folder;
+        std::shared_ptr<const Slots> slots;
+        std::uint64_t generation{};
+    };
     struct Scan {
         HANDLE handle{};
         std::string folder;
         std::shared_ptr<const Library> library;
-        std::vector<std::string> real;  // Names the folder really has.
+        std::shared_ptr<Slots> real = std::make_shared<Slots>();
+        Signatures hidden;
+        FILETIME timestamp{};
+        void remember(const char* name) {
+            int file{};
+            char letter{};
+            const auto slot = saveSlot(name, file, letter);
+            if (slot >= firstVirtualSlot) real->insert(slot);
+        }
         std::size_t next{};
         bool appending{};
     };
     std::mutex scanLock;
     std::vector<Scan> scans;
+    std::vector<ProfileSlots> profileSlots;
     // Lua receives slot numbers only. Use the profile whose native listing just finished.
+    // This index is for menus only. File operations still check the live profile on disk.
     std::string catalogueFolder;
+
+    Signatures hiddenSet() {
+        Signatures result;
+        AcquireSRWLockShared(&libraryLock);
+        result.reserve(hidden.size());
+        for (const auto value : hidden) result.insert(value);
+        ReleaseSRWLockShared(&libraryLock);
+        return result;
+    }
+    std::string normalizeProfileKey(std::string_view folder) {
+        std::string key(folder);
+        for (char& ch : key) {
+            if (ch == '/') ch = '\\';
+            else if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + 32);
+        }
+        if (!key.empty() && key.back() != '\\') key.push_back('\\');
+        return key;
+    }
+    ProfileSlots& profileEntry(std::string_view folder) {
+        const auto key = normalizeProfileKey(folder);
+        for (auto& item : profileSlots)
+            if (item.key == key) {
+                if (item.folder.empty()) item.folder.assign(folder);
+                return item;
+            }
+        profileSlots.push_back({key, std::string(folder), nullptr, 0});
+        return profileSlots.back();
+    }
+    void invalidateProfileSlots(std::string_view folder) {
+        const DWORD lastError = GetLastError();
+        {
+            std::lock_guard guard(scanLock);
+            auto& item = profileEntry(folder);
+            item.slots.reset();
+            ++item.generation;
+        }
+        SetLastError(lastError);
+    }
+    void noteProfileCollision(std::string_view folder, unsigned slot) {
+        std::lock_guard guard(scanLock);
+        auto& item = profileEntry(folder);
+        if (item.slots && !item.slots->contains(slot)) {
+            item.slots.reset();
+            ++item.generation;
+        }
+    }
+    std::shared_ptr<const Slots> scanNativeSlots(const std::string& folder) {
+        const auto first = reinterpret_cast<HANDLE(WINAPI*)(LPCSTR, LPWIN32_FIND_DATAA)>(findFirstImport.original);
+        const auto next = reinterpret_cast<BOOL(WINAPI*)(HANDLE, LPWIN32_FIND_DATAA)>(findNextImport.original);
+        const auto close = reinterpret_cast<BOOL(WINAPI*)(HANDLE)>(findCloseImport.original);
+        if (!first || !next || !close) return nullptr;
+        WIN32_FIND_DATAA data{};
+        const HANDLE handle = first((folder + "*.*").c_str(), &data);
+        if (handle == INVALID_HANDLE_VALUE) return nullptr;
+        auto found = std::make_shared<Slots>();
+        do {
+            int file{};
+            char letter{};
+            const auto slot = saveSlot(data.cFileName, file, letter);
+            if (slot >= firstVirtualSlot) found->insert(slot);
+        } while (next(handle, &data));
+        close(handle);
+        return found;
+    }
+    std::shared_ptr<const Slots> catalogueNativeSlots() {
+        std::string folder;
+        std::uint64_t generation{};
+        {
+            std::lock_guard guard(scanLock);
+            if (catalogueFolder.empty() && saveFolderKnown.load(std::memory_order_acquire))
+                catalogueFolder.assign(saveFolder, saveFolderLength);
+            if (catalogueFolder.empty()) return nullptr;
+            auto& item = profileEntry(catalogueFolder);
+            if (item.slots) return item.slots;
+            folder = item.folder;
+            generation = item.generation;
+        }
+        auto scanned = scanNativeSlots(folder);
+        if (!scanned) return nullptr;
+        std::lock_guard guard(scanLock);
+        auto& item = profileEntry(folder);
+        if (!item.slots && item.generation == generation) item.slots = scanned;
+        return item.slots ? item.slots : scanned;
+    }
+
+    // Hot path for every file the game opens: one length check and one prefix comparison.
+    bool virtualPath(const char* path, Virtual& out) {
+        std::string_view folder;
+        if (!saveProfileFolder(path, folder) || !parseName(path + folder.size(), out)) return false;
+        // A real file of that name (none is expected) wins.
+        const auto slot = firstVirtualSlot + static_cast<unsigned>(out.toybox - out.library->data());
+        if (!nativeSlotExists(slot, folder)) return true;
+        noteProfileCollision(folder, slot);
+        return false;
+    }
 
     bool isSaveListing(const char* pattern) {
         const auto length = pattern ? std::strlen(pattern) : 0;
@@ -242,14 +380,18 @@ namespace {
         if (!userFolder && !(user.size() == 5 && !_strnicmp(user.data(), "win32", 5))) return false;
         return separator >= 10 && !_strnicmp(normalized + separator - 10, "\\savedgame", 10);
     }
-    void fill(WIN32_FIND_DATAA* data, const char* name, std::uint32_t size) {
+    FILETIME currentTimestamp() noexcept {
+        SYSTEMTIME now{};
+        FILETIME time{};
+        GetSystemTime(&now);
+        SystemTimeToFileTime(&now, &time);
+        return time;
+    }
+    void fill(WIN32_FIND_DATAA* data, const char* name, std::uint32_t size, FILETIME timestamp) {
         std::memset(data, 0, sizeof(*data));
         data->dwFileAttributes = FILE_ATTRIBUTE_ARCHIVE;
         data->nFileSizeLow = size;
-        SYSTEMTIME now{};
-        GetSystemTime(&now);
-        SystemTimeToFileTime(&now, &data->ftLastWriteTime);
-        data->ftCreationTime = data->ftLastAccessTime = data->ftLastWriteTime;
+        data->ftCreationTime = data->ftLastAccessTime = data->ftLastWriteTime = timestamp;
         strcpy_s(data->cFileName, name);
     }
 
@@ -267,7 +409,7 @@ namespace {
             }
             ReleaseSRWLockExclusive(&libraryLock);
         }
-        if (_strnicmp(pattern,saveFolder,saveFolderLength-6)) return handle;
+        if (!samePrefix(pattern, saveFolder, saveFolderLength - 6)) return handle;
         // The first listing waits for the library and, briefly, the servers; later ones never block.
         static std::atomic<bool> waited{};
         if (!waited.exchange(true)) {
@@ -279,11 +421,13 @@ namespace {
         scan.handle = handle;
         scan.folder.assign(pattern, std::strlen(pattern) - 3);
         scan.library = current();
-        if (!scan.library || scan.library->empty()) return handle;
+        // Even an empty library needs the native slot index if server imports arrive later.
         static std::atomic<unsigned> noted{};
-        if (noted.fetch_add(1) < 4) log("Toy Box Share: directory scan includes %zu virtual native sets.", scan.library->size());
-        scan.real.emplace_back(data->cFileName);
+        if (scan.library && !scan.library->empty() && noted.fetch_add(1) < 4)
+            log("Toy Box Share: directory scan includes %zu virtual native sets.", scan.library->size());
+        scan.remember(data->cFileName);
         std::lock_guard guard(scanLock);
+        if (catalogueFolder.empty()) catalogueFolder = scan.folder;
         scans.push_back(std::move(scan));
         return handle;
     }
@@ -299,33 +443,42 @@ namespace {
         }
         if (!scan->appending) {
             if (original(handle, data)) {
-                scan->real.emplace_back(data->cFileName);
+                scan->remember(data->cFileName);
                 return TRUE;
             }
             if (GetLastError() != ERROR_NO_MORE_FILES) return FALSE;
+            auto& profile = profileEntry(scan->folder);
+            profile.folder = scan->folder;
+            profile.slots = scan->real;
+            ++profile.generation;
             catalogueFolder = scan->folder;
             scan->appending = true;
+            if (scan->library && !scan->library->empty()) {
+                scan->hidden = hiddenSet();
+                scan->timestamp = currentTimestamp();
+            }
+        }
+        if (!scan->library || scan->library->empty()) {
+            SetLastError(ERROR_NO_MORE_FILES);
+            return FALSE;
         }
         const auto& list = *scan->library;
         while (scan->next < list.size() * 5) {
             const auto index = scan->next / 5;
             const auto member = scan->next % 5;
+            const auto slot = firstVirtualSlot + static_cast<unsigned>(index);
+            const auto& toybox = list[index];
+            if (member == 0 && (scan->real->contains(slot) || scan->hidden.contains(toybox.signature))) {
+                scan->next += 5;
+                continue;
+            }
             const int file = member==0 ? 0 : member==2 ? 2 : member==3 ? 3 : 1;
             ++scan->next;
-            const auto& toybox = list[index];
             const auto size=file==3 ? emptyBodySize : toybox.sizes[file];
-            if (!size || isHidden(toybox.signature)) continue;
+            if (!size) continue;
             char name[32];
-            sprintf_s(name, "%s%u%s", setPrefixes[member], static_cast<unsigned>(firstVirtualSlot + index),
-                member>=3 ? "" : "A");
-            bool exists = false;
-            for (const auto& real : scan->real) {
-                Virtual native;
-                if (parseName(real.c_str(), native) &&
-                    native.toybox->signature == toybox.signature) { exists=true; break; }
-            }
-            if (exists) continue;
-            fill(data, name, size);
+            sprintf_s(name, "%s%u%s", setPrefixes[member], slot, member>=3 ? "" : "A");
+            fill(data, name, size, scan->timestamp);
             return TRUE;
         }
         SetLastError(ERROR_NO_MORE_FILES);
@@ -359,8 +512,19 @@ namespace {
                 GENERIC_READ, FILE_SHARE_READ, security,
                 OPEN_EXISTING, flags & ~FILE_FLAG_DELETE_ON_CLOSE, nullptr);
         }
-        return reinterpret_cast<HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE)>(
+        const HANDLE handle = reinterpret_cast<HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE)>(
             createFileImport.original)(name, access, share, security, disposition, flags, templateFile);
+        std::string_view folder;
+        if (handle != INVALID_HANDLE_VALUE &&
+            ((access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE)) ||
+             (flags & FILE_FLAG_DELETE_ON_CLOSE) || disposition != OPEN_EXISTING) &&
+            saveProfileFolder(name, folder)) {
+            int file{};
+            char letter{};
+            if (saveSlot(name + folder.size(), file, letter) >= firstVirtualSlot)
+                invalidateProfileSlots(folder);
+        }
+        return handle;
     }
     DWORD WINAPI attributes(LPCSTR name) {
         Virtual target;
@@ -399,7 +563,15 @@ namespace {
             log("Toy Box Share: %s hidden for this session (remove its package to delete it).", target.toybox->name.c_str());
             return TRUE;
         }
-        return reinterpret_cast<BOOL(WINAPI*)(LPCSTR)>(deleteImport.original)(name);
+        const BOOL removed = reinterpret_cast<BOOL(WINAPI*)(LPCSTR)>(deleteImport.original)(name);
+        std::string_view folder;
+        if (removed && saveProfileFolder(name, folder)) {
+            int file{};
+            char letter{};
+            if (saveSlot(name + folder.size(), file, letter) >= firstVirtualSlot)
+                invalidateProfileSlots(folder);
+        }
+        return removed;
     }
 }
 
@@ -414,36 +586,78 @@ void bindToyBoxCatalogue(const mods::LuaApi& api) {
 int __cdecl toyBoxCatalogue(lua_State* state) {
     try {
         std::size_t length{};
-        std::string folder;
-        {
-            std::lock_guard guard(scanLock);
-            folder = catalogueFolder;
-        }
         const auto target=catalogueApi.toLString(state,1,&length);
+        if (target && std::string_view(target,length)=="drag") {
+            if (!(GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000)) return 0;
+            const auto window = GetForegroundWindow();
+            DWORD pid{};
+            RECT client{};
+            POINT point{};
+            if (!window || !GetWindowThreadProcessId(window, &pid) || pid != GetCurrentProcessId() ||
+                !GetClientRect(window, &client) || !GetCursorPos(&point) || !ScreenToClient(window, &point)) return 0;
+            // Load Game uses a centred 16:9 canvas. Report track position in thousandths.
+            const double scale = (std::min)(client.right / 2000.0, client.bottom / 1125.0);
+            if (scale <= 0) return 0;
+            const double x = (point.x - client.right * 0.5) / scale + 1000;
+            const double y = (point.y - client.bottom * 0.5) / scale + 562.5;
+            const int position = static_cast<int>((y - 323) * 1000 / 561);
+            char source[64];
+            const int size = sprintf_s(source, "return %d,%s", position,
+                x >= 956 && x <= 991 && y >= 320 && y <= 887 ? "true" : "false");
+            if (size < 0 || catalogueApi.loadBuffer(state,source,size,"=Toy Box drag") ||
+                catalogueApi.pcall(state,0,2,0)) return 0;
+            return 2;
+        }
+        const auto real = catalogueNativeSlots();
         if (target && std::string_view(target,length)=="imported") {
-            // Ordinary save lists ask whether a native set is an imported Toy Box. A real file
+            // Ordinary save lists ask whether native sets are imported Toy Boxes. A real file
             // in that slot is a player save and stays listed.
-            const auto text=catalogueApi.toLString(state,2,&length);
-            char* end{};
-            const auto slot=text ? std::strtoul(text,&end,10) : 0;
-            const auto snapshot=current();
-            const bool owned=text && end==text+length && slot>=firstVirtualSlot && snapshot &&
-                slot-firstVirtualSlot<snapshot->size() &&
-                (folder.empty() || !nativeSlotExists(slot,folder));
-            const std::string_view source=owned ? "return true" : "return false";
-            if (catalogueApi.loadBuffer(state,source.data(),source.size(),"=LiteralCrab Toy Box slot")) return 0;
+            std::size_t slotLength{};
+            const auto text=catalogueApi.toLString(state,2,&slotLength);
+            if (text) {
+                char* end{};
+                const auto slot=std::strtoul(text,&end,10);
+                const auto snapshot=current();
+                const bool owned=end==text+slotLength && slot>=firstVirtualSlot && snapshot &&
+                    slot-firstVirtualSlot<snapshot->size() &&
+                    (!real || !real->contains(slot));
+                const std::string_view source=owned ? "return true" : "return false";
+                if (catalogueApi.loadBuffer(state,source.data(),source.size(),"=LiteralCrab Toy Box slot")) return 0;
+                if (catalogueApi.pcall(state,0,1,0)) return 0;
+                return 1;
+            }
+            std::string source="return {";
+            if (const auto snapshot=current()) {
+                source.reserve(16 + snapshot->size() * 12);
+                char entry[24];
+                for (std::size_t i=0;i<snapshot->size();++i) {
+                    const auto slot=firstVirtualSlot+static_cast<unsigned>(i);
+                    if (real && real->contains(slot)) continue;
+                    sprintf_s(entry,"[%u]=true,",slot);
+                    source+=entry;
+                }
+            }
+            source+="}";
+            if (catalogueApi.loadBuffer(state,source.data(),source.size(),"=LiteralCrab Toy Box slots")) return 0;
             if (catalogueApi.pcall(state,0,1,0)) return 0;
             return 1;
         }
         const bool online=target && std::string_view(target,length)=="server";
         std::string source="return {";
-        const auto snapshot=current();
-        if (snapshot) for (std::size_t i=0;i<snapshot->size();++i) {
-            const auto& box=(*snapshot)[i];
-            if (box.online!=online || isHidden(box.signature)) continue;
-            const auto slot=firstVirtualSlot+static_cast<unsigned>(i);
-            if (!folder.empty() && nativeSlotExists(slot,folder)) continue;
-            source+="{name="+mods::luaQuote(box.name)+",slotset="+std::to_string(slot)+"},";
+        if (const auto snapshot=current()) {
+            const auto hiddenSignatures=hiddenSet();
+            source.reserve(16 + snapshot->size() * 40);
+            char suffix[24];
+            for (std::size_t i=0;i<snapshot->size();++i) {
+                const auto& box=(*snapshot)[i];
+                if (box.online!=online || hiddenSignatures.contains(box.signature)) continue;
+                const auto slot=firstVirtualSlot+static_cast<unsigned>(i);
+                if (real && real->contains(slot)) continue;
+                source+="{name=";
+                source+=mods::luaQuote(box.name);
+                sprintf_s(suffix,",slotset=%u},",slot);
+                source+=suffix;
+            }
         }
         source+="}";
         if (catalogueApi.loadBuffer(state,source.data(),source.size(),"=LiteralCrab Toy Box catalogue")) return 0;
@@ -452,6 +666,26 @@ int __cdecl toyBoxCatalogue(lua_State* state) {
     } catch (const std::exception& error) {
         log("Toy Box Share: catalogue failed: %s.",error.what());
         return 0;
+    }
+}
+
+namespace {
+    struct Import { ImportPatch* patch; const char* name; void* detour; };
+    const Import imports[] = {
+        {&findFirstImport, "FindFirstFileA", reinterpret_cast<void*>(&findFirst)},
+        {&findNextImport, "FindNextFileA", reinterpret_cast<void*>(&findNext)},
+        {&findCloseImport, "FindClose", reinterpret_cast<void*>(&findClose)},
+        {&createFileImport, "CreateFileA", reinterpret_cast<void*>(&createFile)},
+        {&attributesImport, "GetFileAttributesA", reinterpret_cast<void*>(&attributes)},
+        {&attributesExImport, "GetFileAttributesExA", reinterpret_cast<void*>(&attributesEx)},
+        {&deleteImport, "DeleteFileA", reinterpret_cast<void*>(&deleteFile)},
+    };
+    void undoShareImports() {
+        for (const auto& item : imports) item.patch->remove();
+        CloseHandle(ready);
+        CloseHandle(serversDone);
+        ready = serversDone = nullptr;
+        setLimit = nullptr;
     }
 }
 
@@ -504,42 +738,36 @@ bool installToyBoxShare(HMODULE host, const Config& options) {
         ready=serversDone=nullptr;
         return false;
     }
-    struct Import { ImportPatch* patch; const char* name; void* detour; };
-    const Import imports[] = {
-        {&findFirstImport, "FindFirstFileA", reinterpret_cast<void*>(&findFirst)},
-        {&findNextImport, "FindNextFileA", reinterpret_cast<void*>(&findNext)},
-        {&findCloseImport, "FindClose", reinterpret_cast<void*>(&findClose)},
-        {&createFileImport, "CreateFileA", reinterpret_cast<void*>(&createFile)},
-        {&attributesImport, "GetFileAttributesA", reinterpret_cast<void*>(&attributes)},
-        {&attributesExImport, "GetFileAttributesExA", reinterpret_cast<void*>(&attributesEx)},
-        {&deleteImport, "DeleteFileA", reinterpret_cast<void*>(&deleteFile)},
-    };
     for (const auto& item : imports)
         if (!item.patch->install(host, "KERNEL32.dll", item.name, item.detour)) {
-            for (const auto& undo : imports) undo.patch->remove();
-            CloseHandle(ready); CloseHandle(serversDone); ready=serversDone=nullptr;
+            undoShareImports();
             log("Toy Box Share: the game's %s import was not found; nothing changed.", item.name);
             return false;
         }
     setLimit=reinterpret_cast<std::uint32_t*>(base+ToyBoxProfile::setLimit+1);
-    const HANDLE thread = CreateThread(nullptr, 0, &worker, nullptr, 0, nullptr);
-    if (!thread) {
-        SetEvent(ready);
-        SetEvent(serversDone);
-        log("Toy Box Share: background thread refused (Win32 %lu); no Toy Boxes listed.", GetLastError());
-        for (const auto& undo : imports) undo.patch->remove();
-        CloseHandle(ready); CloseHandle(serversDone); ready=serversDone=nullptr;
-        setLimit=nullptr;
-        return false;
-    } else {
-        SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
-        CloseHandle(thread);
-    }
     active = true;
+    return true;
+}
+
+void startToyBoxShare(bool scriptsReady) {
+    if (!active) return;
+    HANDLE thread{};
+    if (scriptsReady && catalogueApi.loadBuffer) {
+        thread = CreateThread(nullptr, 0, &worker, nullptr, 0, nullptr);
+        if (!thread) log("Toy Box Share: background thread refused (Win32 %lu).", GetLastError());
+    } else {
+        log("Toy Box Share: Lua menu filters unavailable. Native saves only.");
+    }
+    if (!thread) {
+        undoShareImports();
+        active = false;
+        return;
+    }
+    SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
+    CloseHandle(thread);
     char folder[MAX_PATH * 3]{};
     WideCharToMultiByte(CP_UTF8, 0, gameFolder.c_str(), -1, folder, sizeof(folder), nullptr, nullptr);
     log("Toy Box Share: enabled; Toy Boxes from %stoyboxes%s.", folder,
         servers.empty() ? "" : " and the configured servers");
-    return true;
 }
 }

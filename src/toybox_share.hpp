@@ -9,6 +9,8 @@ namespace crabe::di2 {
 // [ToyBoxes] Enabled: the Toy Box Share menu with the Toy Boxes of the toyboxes folder and servers.
 bool installToyBoxShare(HMODULE host, const Config& options);
 bool toyBoxShareActive() noexcept;
+// Publish virtual saves only after the Lua save-list filter is ready.
+void startToyBoxShare(bool scriptsReady);
 // Internal catalogue service for the built-in menus; uses the already validated Lua API.
 void bindToyBoxCatalogue(const mods::LuaApi& api);
 int __cdecl toyBoxCatalogue(lua_State* state);

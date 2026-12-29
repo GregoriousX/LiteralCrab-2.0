@@ -1,6 +1,6 @@
 # LiteralCrab for Disney Infinity 2.0
 
-**Windows Gold Edition · 32-bit ASI · v1.0.0**
+**Windows Gold Edition · 32-bit ASI · v1.0.1**
 
 LiteralCrab adds borderless and ultrawide display options, frame pacing, Lua and asset mods, playable custom characters and local Toy Box sharing to the PC game.
 
@@ -35,7 +35,7 @@ Close the game, change the existing entry in `LiteralCrab.ini` and restart. **Ba
 | Reduce startup delays and mouse hitches | Controller detection, archive preload and a 3 ms message budget are on by default | [Performance](docs/performance.md) |
 | See more distant buildings, cars or props | Try `[Display] ShowWholeCity=1` in New York | [Draw distance](docs/draw-distance.md) |
 | Use visitors in story playsets and Toy Box Games | `[Gameplay] CharactersInAnyPlayset=1`, then My Collection | [Character freedom](docs/character-freedom.md) |
-| Give the current character level 20 and all skills | `[Gameplay] UnlockSkillsKey=F5`, then press F5. **The game saves immediately.** | [Key choices](docs/configuration.md#gameplay) |
+| Give player 1's character level 20 and all skills | `[Gameplay] UnlockSkillsKey=F5`, then press F5. **The game saves immediately.** | [Key choices](docs/configuration.md#gameplay) |
 | Browse local worlds, including compatible DI1 imports | `[ToyBoxes] Enabled=1`, put packages in `toyboxes/` | [Toy Box Share](docs/toyboxes.md) |
 | Raise the editor's seven meter thresholds | `[ToyBox] LimitScale=1.5`, up to 4 | [Editor limits](docs/toybox-limits.md) |
 
@@ -69,13 +69,13 @@ ctest --test-dir build -C Release --output-on-failure
 python tools/audit_artifacts.py
 ```
 
-Find the ASI and default INI in `build/Release/`. The optional documentation audit needs Python 3. Set `DI2_EXE` to the full executable path before CTest for installed-game checks. Some checks require separate local fixtures. Tests never launch the game. Proprietary files are excluded.
+Find the ASI and default INI in `build/Release/`. Run `cmake --build build --config Release --target package` to create a ZIP with the guides and examples. Verify the package with `python tools/audit_artifacts.py build/LiteralCrab-DI2-<version>.zip` using Python 3. Set `DI2_EXE` to the full executable path before CTest for installed-game checks. Some checks require separate local fixtures. Tests never launch the game. Proprietary files are excluded.
 
 ## Polski
 
-**LiteralCrab 1.0.0** jest przeznaczony do Windows Gold Edition. Pobierz [paczkę wydania](https://github.com/GregoriousX/LiteralCrab-2.0/releases), jeśli jest dostępna, lub [skompiluj źródła](#build-from-source). Przy zamkniętej grze umieść ASI i INI obok `DisneyInfinity2.exe`. Użyj jednego 32-bitowego loadera ASI. Układ plików pokazano [wyżej](#install). Po starcie sprawdź wersję i wpis `READY` w `LiteralCrab.log`.
+**LiteralCrab 1.0.1** jest przeznaczony do Windows Gold Edition. Pobierz [paczkę wydania](https://github.com/GregoriousX/LiteralCrab-2.0/releases), jeśli jest dostępna, lub [skompiluj źródła](#build-from-source). Przy zamkniętej grze umieść ASI i INI obok `DisneyInfinity2.exe`. Użyj jednego 32-bitowego loadera ASI. Układ plików pokazano [wyżej](#install). Po starcie sprawdź wersję i wpis `READY` w `LiteralCrab.log`.
 
-Domyślnie działa tryb bez ramek z limitem 120 FPS. Alt+Enter przełącza tryb okna. [Tabela ustawień](docs/configuration.md) opisuje też opcje startu, pada i rozgrywki. Włączaj je pojedynczo przy zamkniętej grze. Przed testami postaci i większych światów skopiuj zapisy. Odblokowanie umiejętności zapisuje się od razu.
+Domyślnie działa tryb bez ramek z limitem 120 FPS. Alt+Enter przełącza tryb okna. [Tabela ustawień](docs/configuration.md) opisuje też opcje startu, pada i rozgrywki. Włączaj je pojedynczo przy zamkniętej grze. Przed testami postaci i większych światów skopiuj zapisy. Skrót odblokowuje umiejętności tylko graczowi 1 i od razu zapisuje zmianę.
 
 Zacznij od [przykładu Lua](docs/modding.md#polski), [własnej postaci](docs/custom-characters.md#polski) lub [importu świata](docs/toyboxes.md#polski). Samochody jako własne figurki, trwałość postępów po usunięciu moda i część ataków poza macierzystym światem wymagają testów. Przy aktualizacji zachowaj poprzednie pliki i przenieś ustawienia do nowego INI. Aby wyłączyć moda, przenieś ASI poza folder gry. Zmiany w zapisach pozostaną. [Pomoc i zgłaszanie błędów](docs/troubleshooting.md#polski)
 

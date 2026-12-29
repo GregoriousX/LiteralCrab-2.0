@@ -42,6 +42,8 @@ namespace {
     SRWLOCK ownershipLock = SRWLOCK_INIT;
     unsigned char savedActor[2]{}, savedMaps[2]{}, savedEmpty[2]{}, savedCall[5]{}, savedSkuCall[5]{};
     bool wroteActor = false, wroteMaps = false, wroteEmpty = false, wroteCall = false, wroteSkuCall = false;
+    unsigned char savedWheel[5]{};
+    bool wroteWheel = false;
     volatile LONG variantEvents = 0;
     CharacterProfile::MessageFn originalMessage = nullptr;
     void* messageTarget = nullptr;
@@ -70,6 +72,8 @@ namespace {
     }
     void restorePatches() noexcept {
         if (!imageBase) return;
+        if (wroteWheel) restoreCode(imageBase + CharacterProfile::wheelCall, savedWheel, sizeof(savedWheel));
+        wroteWheel = false;
         if (wroteSkuCall) restoreCode(imageBase + CharacterProfile::skuCall, savedSkuCall, sizeof(savedSkuCall));
         if (wroteCall) restoreCode(imageBase + CharacterProfile::matchCall, savedCall, sizeof(savedCall));
         if (wroteEmpty) restoreCode(imageBase + CharacterProfile::emptyPlaysetJump, savedEmpty, sizeof(savedEmpty));
@@ -193,6 +197,29 @@ namespace {
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {}
         return false;
+    }
+
+    // Only the tool selection action sees the override. Keep all other zone checks intact.
+    bool __fastcall wheelZone(void* manager, unsigned char* action, const char* key, int zone, int flags, int fallback) {
+        using Query = bool(__thiscall*)(void*, const char*, int, int, int);
+        using Component = void*(__thiscall*)(void*, const char*);
+        using P = CharacterProfile;
+        if (!reinterpret_cast<Query>(imageBase + P::zoneBool)(manager, key, zone, flags, fallback)) return false;
+        __try {
+            auto* owner = *reinterpret_cast<unsigned char**>(action + 0xC);
+            if (!owner) return true;
+            auto* actor = *reinterpret_cast<unsigned char**>(owner + 4);
+            if (!actor || !playerToolOwner(*reinterpret_cast<std::uint32_t*>(actor + 4))) return true;
+            return !reinterpret_cast<Component>(imageBase + P::component)(
+                actor, reinterpret_cast<const char*>(imageBase + P::carInventory));
+        } __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
+    }
+
+    __declspec(naked) void wheelThunk() {
+        __asm {
+            mov edx, ebx
+            jmp wheelZone
+        }
     }
 
     // ecx is the avatar flow. The replaced call passes the avatar playset, the current playset
@@ -389,6 +416,18 @@ bool installCharacterFreedom(HMODULE host) {
     active = true;
     const bool playerRowsSupported = codeMatches(base+0xC9F600,"8B 83 E8 00 00 00 8B 44 30 40") &&
         codeMatches(base+0xF197A0,"B8 04 00 00 00 C3");
+    using Wheel = CharacterProfile;
+    if (admission && playerRowsSupported && !builtinDisabled("character_tools") &&
+        codeMatches(base+0x8F1255, Wheel::wheelAction) && codeMatches(base+0x8F131A, Wheel::wheelActor) &&
+        absolute(base, 0x8F1276, Wheel::worldPlayset) && absolute(base, 0x7335E3, Wheel::carInventory) &&
+        callsTo(base, Wheel::wheelCall, Wheel::zoneBool) && callsTo(base, 0x7335E9, Wheel::component) &&
+        codeMatches(base+Wheel::zoneBool, Wheel::boolPattern) && codeMatches(base+Wheel::component, Wheel::componentPattern)) {
+        const auto wheel = base + Wheel::wheelCall;
+        const auto offset = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(&wheelThunk) - (wheel + 5));
+        std::memcpy(call + 1, &offset, 4);
+        wroteWheel = writeCode(reinterpret_cast<void*>(wheel), call, 5, savedWheel);
+    }
+    log("Character freedom: car weapon wheel override %s.", wroteWheel ? "installed" : "inactive");
     if (builtinDisabled("character_tools"))
         log("Character freedom: native tool compatibility skipped by DisableBuiltin.");
     else if (!playerRowsSupported ||

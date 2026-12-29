@@ -9,7 +9,7 @@ namespace crabe::di2 {
 // Mounts one mod-local folder into a canonical, caller-owned namespace. Keys
 // are lowercase resource paths, for example "1000900" or "tools/lcr_blaster".
 // Validation failures throw without publishing members, redirects or aliases.
-void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& modPath,
+void preparePrivateAssetDirectory(mods::AssetIndex& assets, const std::wstring& gameAssets, const std::wstring& modPath,
     std::string_view directory, std::string_view namespaceKey, ResourceAliases& aliases);
 std::string privateAssetPath(const ResourceAliases& aliases, std::string_view logical);
 // Rewrites the 8-byte texture keys of a native BNDL v1 / TEXB v3 bundle and

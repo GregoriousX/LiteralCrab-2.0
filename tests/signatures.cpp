@@ -353,6 +353,17 @@ int main() {
     const auto absolute = [&](std::uint32_t rva, std::uint32_t target, const char* name) {
         check(read32(file, fileOffset(sections, rva)) == imageBase + target, name);
     };
+    using W = CharacterProfile;
+    expectPattern(file, sections, 0x8F1255, W::wheelAction, "wheel action in EBX");
+    expectPattern(file, sections, 0x8F131A, W::wheelActor, "wheel actor and handle");
+    expectPattern(file, sections, W::component, W::componentPattern, "actor component lookup");
+    expectPattern(file, sections, W::zoneBool, W::boolPattern, "zone bool query");
+    expectCall(file, sections, W::wheelCall, W::zoneBool, "wheel playset query");
+    expectCall(file, sections, 0x7335E9, W::component, "wheel inventory query");
+    absolute(0x8F1276, W::worldPlayset, "wheel playset key");
+    absolute(0x7335E3, W::carInventory, "wheel inventory key");
+    check(std::strcmp(reinterpret_cast<const char*>(file.data()+fileOffset(sections,W::worldPlayset)), "WorldIsPlayset")==0 &&
+        std::strcmp(reinterpret_cast<const char*>(file.data()+fileOffset(sections,W::carInventory)), "CarsWeaponInventory")==0, "wheel keys");
     absolute(CharacterProfile::isMatchingPlaysets + 9, CharacterProfile::matchScope, "playset matcher scope");
     absolute(CharacterProfile::isValidSku + 9, CharacterProfile::isValidSkuScope, "IsValidSKU scope");
     check(file[fileOffset(sections, CharacterProfile::skirmishPush)] == 0x68, "skirmish key push");

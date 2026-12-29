@@ -95,6 +95,23 @@ add_custom_command(TARGET LiteralCrab POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_SOURCE_DIR}/LiteralCrab.ini" "$<TARGET_FILE_DIR:LiteralCrab>/LiteralCrab.ini")
 
+# Keep the release ZIP self-contained. Only explicitly listed public files belong here.
+install(TARGETS LiteralCrab RUNTIME DESTINATION .)
+install(FILES LiteralCrab.ini README.md LICENSE NOTICE.txt DESTINATION .)
+install(FILES
+    docs/character-freedom.md docs/character-sources.md docs/configuration.md
+    docs/custom-characters.md docs/custom-characters-reference.md docs/di1-compatibility.md
+    docs/draw-distance.md docs/faq.md docs/graphics-settings.md docs/modding.md
+    docs/performance.md docs/toybox-limits.md docs/toyboxes.md docs/troubleshooting.md
+    DESTINATION docs)
+install(FILES examples/mods/example/mod.ini DESTINATION examples/mods/example)
+install(FILES examples/mods/example/patches/example.lua DESTINATION examples/mods/example/patches)
+install(FILES examples/mods/my-character/mod.ini DESTINATION examples/mods/my-character)
+set(CPACK_GENERATOR ZIP)
+set(CPACK_PACKAGE_FILE_NAME "LiteralCrab-DI2-${PROJECT_VERSION}")
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
+include(CPack)
+
 option(LITERALCRAB_DI2_TESTS "Build DI2 policy, frame-pacer, display and signature tests" ON)
 if(LITERALCRAB_DI2_TESTS)
     enable_testing()
@@ -106,6 +123,12 @@ if(LITERALCRAB_DI2_TESTS)
     target_compile_options(di2_toyboxes_tests PRIVATE /W4 /utf-8 /permissive-)
     target_link_libraries(di2_toyboxes_tests PRIVATE winhttp)
     add_test(NAME di2_toyboxes COMMAND di2_toyboxes_tests)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME di2_mirror COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/toybox_sync.py" "$<TARGET_FILE:di2_toyboxes_tests>")
+        set_tests_properties(di2_mirror PROPERTIES TIMEOUT 45)
+    endif()
     add_executable(di2_toybox_share_tests tests/toybox_share.cpp src/common.cpp src/imports.cpp src/mods/mod_index.cpp
         src/toyboxes/save_file.cpp src/toyboxes/library.cpp src/toyboxes/server.cpp
         src/mods/zip.cpp src/third_party/puff/puff.c)

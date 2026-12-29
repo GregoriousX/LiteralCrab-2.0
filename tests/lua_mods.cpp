@@ -80,6 +80,13 @@ static int __cdecl knownVisitor(lua_State* state) {
 }
 
 static int __cdecl catalogueFixture(lua_State* state) {
+    if (std::string_view(luaL_checkstring(state,1))=="drag") {
+        lua_getglobal(state,"DragY"); lua_getglobal(state,"Inside"); return 2;
+    }
+    lua_getglobal(state,"NativeRequests");
+    const bool scanned=lua_tointeger(state,-1)>0;
+    lua_pop(state,1);
+    if (!scanned) { lua_newtable(state); return 1; }
     const char* kind=lua_tostring(state,1);
     const char* source=kind && !std::strcmp(kind,"server") ?
         "return {{name='Server Box',slotset=302}}" : "return {{name='Local Box',slotset=301}}";
@@ -491,7 +498,15 @@ int main() {
         Index menuIndex;
         for (unsigned i=0;i<2;++i) menuIndex.addBuiltinPatch({"presentation/toyboxselectmenu.lua"},
             "toybox_share",std::string(crabe::di2::toyBoxShareMenuPatch),"{}");
-        CHECK(configure(api,std::move(menuIndex),&capture,false));
+        CHECK(configure(api,menuIndex,&capture,false));
+        lua_State* noShare=luaL_newstate(); luaL_openlibs(noShare);
+        CHECK(run(noShare,"return {GetItems=function() return 'Native' end}","@Presentation/ToyboxSelectMenu.lua")==0);
+        lua_setglobal(noShare,"Menu");
+        CHECK(evaluate(noShare,"Menu:GetItems()=='Native'"));
+        lua_close(noShare);
+        auto menuApi=api;
+        menuApi.adapters.push_back({"ToyBoxes",&catalogueFixture});
+        CHECK(configure(menuApi,std::move(menuIndex),&capture,false));
         lua_State* menuState=luaL_newstate(); luaL_openlibs(menuState);
         CHECK(run(menuState,"return {items='NativeItem',GetItems=function(self,arg) self.arg=arg return self.items end}",
             "@Presentation/ToyboxSelectMenu.lua")==0);
@@ -603,6 +618,32 @@ int main() {
                 package.preload.GameSaveLoadBase=function() return GameSaveLoadBase end
                 -- UI lifecycle is simulated; actual native list/entry/load functions are retained.
                 GameSaveLoadBase.onEnter=function(self) self.allowUpdate=true; self.UGCBase_Loading=false end
+                GameSaveLoadBase.MovieLoaded=function(self) self.ready=true end
+                UI_IsPlalaGame=function() return false end
+                function checkScroll(menu)
+                    local old=menu.listData
+                    menu.ScheduleTimer=function(self,kind,delay,method)
+                        assert(kind=='REPEAT' and self[method]); return 7
+                    end
+                    menu:MovieLoaded()
+                    assert(menu.literalCrabTimer==7)
+                    menu.listData={}
+                    for i=1,52 do menu.listData[i]={indx=i+500} end
+                    menu.Rebuild=function(self) self.selectedId=self.startId end
+                    menu.selectedId=1
+                    DragY,Inside=100,true; menu:LiteralCrabDrag()
+                    DragY,Inside=500,false; menu:LiteralCrabDrag(); assert(menu.selectedId==22)
+                    DragY=1100; menu:LiteralCrabDrag(); assert(menu.selectedId==43 and menu.shotIndex==543)
+                    DragY=nil; menu:LiteralCrabDrag()
+                    DragY=0; menu:LiteralCrabDrag(); assert(menu.selectedId==43)
+                    DragY=nil; menu:LiteralCrabDrag()
+                    DragY,Inside=900,true; menu:LiteralCrabDrag()
+                    DragY=-5; menu:LiteralCrabDrag(); assert(menu.selectedId==1)
+                    DragY=nil; menu:LiteralCrabDrag()
+                    assert(menu.listData[43].indx==543)
+                    menu.listData=old
+                    if #old>0 then menu:RequestScreenShot(1) end
+                end
                 GameSaveLoadBase.UpdateDetailsPanelData=function() end
                 GameSaveLoadBase.RequestScreenShot=function(self)
                     self.shotIndex=self.listData[tonumber(self.selectedId)].indx
@@ -628,10 +669,11 @@ int main() {
                 LogUIScreenView=function() end; LogUIScreenViewStepTime=function() end
                 UGC_SetTarget=function() end
                 Active=fromRequest(GameLoad,Categories.opened); Active.menuName='GameLoad'; Active.playsetFilter='ToyBox'
-                Active:onEnter(); Active:RequestList(); Active:LoadLevel()
+                Active:onEnter(); Active:RequestList(); checkScroll(Active); Active:LoadLevel()
             )lua")==0);
             CHECK(evaluate(stockState,"#Active.listData==1 and Active.listData[1].name=='Local Box' and Active.listData[1].indx==3 and Active.shotIndex==3 and LoadArgs[3]==301 and LoadArgs[4]==0 and LoadArgs[5]==3 and NativeRequests==1"));
-            CHECK(execute(stockState,"Categories:SelectItem('2'); Active=fromRequest(GameLoad,Categories.opened); Active.menuName='GameLoad'; Active.playsetFilter='ToyBox'; Active:onEnter(); Active:RequestList(); Active:LoadLevel()")==0);
+            CHECK(execute(stockState,"Categories:SelectItem('2'); Active=fromRequest(GameLoad,Categories.opened); Active.menuName='GameLoad'; Active.playsetFilter='ToyBox'; Active:onEnter(); Active:RequestList(); checkScroll(Active); Active:LoadLevel()")==0);
+            CHECK(execute(stockState,"checkScroll(newInstance(GameLoad))")==0);
             CHECK(evaluate(stockState,"#Active.listData==1 and Active.listData[1].name=='Server Box' and Active.listData[1].indx==8 and Active.shotIndex==8 and LoadArgs[3]==302 and LoadArgs[5]==8"));
             CHECK(logText.find("LISTED: 1 local Toy Boxes")!=std::string::npos);
             CHECK(logText.find("LISTED: 1 server Toy Boxes")!=std::string::npos);

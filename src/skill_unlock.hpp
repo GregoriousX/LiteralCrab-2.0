@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// [Gameplay] UnlockSkillsKey: a key that buys every skill of the character being played.
+// [Gameplay] UnlockSkillsKey: a key that buys every skill of player 1's character.
 #pragma once
 #include <windows.h>
 #include <string_view>

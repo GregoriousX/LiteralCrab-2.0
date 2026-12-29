@@ -32,7 +32,8 @@ struct Toybox {
 };
 
 // Converts what changed since the last run and returns every valid Toy Box, sources in the given
-// order, packages in path order and Toy Boxes in package order. Stale cache files are removed.
+// order, packages in path order and Toy Boxes in package order. Stale cache files are removed
+// when prune is true; pass false while earlier snapshots may still be read.
 std::vector<Toybox> buildLibrary(const std::vector<Source>& sources, const std::wstring& cacheDirectory,
-    WorldCheck worldExists, LogFunction log, std::size_t maxToyboxes = 5000);
+    WorldCheck worldExists, LogFunction log, std::size_t maxToyboxes = 5000, bool prune = true);
 }

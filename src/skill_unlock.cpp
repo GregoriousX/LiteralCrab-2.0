@@ -28,7 +28,7 @@ PlayerOfFn playerOf{};
 PlaySoundFn playSound{};
 void** players{};
 unsigned key{};
-bool held[4]{};
+bool held{};
 
 bool keyDown() {
     if (!(GetAsyncKeyState(static_cast<int>(key)) & 0x8000)) return false;
@@ -57,15 +57,15 @@ void unlockSkills(Progression* data) {
 void __cdecl update(Progression* data, float seconds) {
     originalUpdate(data, seconds);
     if (!data || !data->grid || !players || !*players) return;
-    const int player = playerOf(*players, data->avatar);
-    if (player < 0 || player >= static_cast<int>(std::size(held))) return;
-    const bool down = keyDown(), pressed = down && !held[player];
-    held[player] = down;
+    // One keyboard shortcut, one saved progression, independent of avatar update order.
+    if (playerOf(*players, data->avatar) != 0) return;
+    const bool down = keyDown(), pressed = down && !held;
+    held = down;
     if (!pressed) return;
     unlockSkills(data);
     void* sound[4]{};
     playSound(sound, "cash_register");
-    log("Skill unlock: every skill of player %d's character is unlocked; level %d.", player + 1, data->level);
+    log("Skill unlock: every skill of player 1's character is unlocked; level %d.", data->level);
 }
 
 bool supported(std::uintptr_t base) {
@@ -114,7 +114,7 @@ void installSkillUnlock(HMODULE host, std::wstring_view name) {
         log("Skill unlock unavailable: the hook was refused.");
         return;
     }
-    log("Skill unlock: press %s%u in the game to unlock every skill of the current character.", key >= VK_F1 && key <= VK_F12 ? "F" : "key code ",
+    log("Skill unlock: press %s%u in the game to unlock every skill of player 1's character.", key >= VK_F1 && key <= VK_F12 ? "F" : "key code ",
         key >= VK_F1 && key <= VK_F12 ? key - VK_F1 + 1 : key);
 }
 }

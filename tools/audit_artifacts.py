@@ -2,6 +2,8 @@
 from pathlib import Path
 import configparser
 import re
+import sys
+from zipfile import ZipFile
 
 root = Path(__file__).resolve().parents[1]
 documents = [root / 'README.md'] + [root / 'docs' / name for name in (
@@ -9,7 +11,9 @@ documents = [root / 'README.md'] + [root / 'docs' / name for name in (
     'custom-characters-reference.md', 'character-sources.md',
     'toybox-limits.md', 'toyboxes.md', 'configuration.md', 'draw-distance.md',
     'di1-compatibility.md', 'faq.md', 'performance.md', 'troubleshooting.md')]
+release_files = {'LiteralCrab.asi', 'LiteralCrab.ini', 'README.md', 'LICENSE', 'NOTICE.txt'}
 for path in documents:
+    release_files.add(path.relative_to(root).as_posix())
     text = path.read_text(encoding='utf-8')
     assert text.startswith('# '), path
     assert not re.search(r'(?<![A-Za-z])[A-Za-z]:[\\/]|AppData|ava-games|WII_U', text), path
@@ -19,6 +23,7 @@ for path in documents:
         name, _, anchor = target.partition('#')
         destination = path.parent / name if name else path
         assert destination.is_file(), (path, target)
+        release_files.add(destination.resolve().relative_to(root).as_posix())
         if anchor:
             headings = re.findall(r'^#+ (.+)$', destination.read_text(encoding='utf-8'), re.M)
             ids = {re.sub(r'[^\w -]', '', h.lower()).replace(' ', '-') for h in headings}
@@ -50,3 +55,12 @@ for name in ('mod_index', 'asset_mods', 'lua_mods', 'toyboxes', 'toybox_share'):
     assert 'GetTempPath' not in text and 'remove_all' not in text
     assert 'LITERALCRAB_TEST_ROOT' in text
 print('PASS: documentation links, privacy, default settings, attribution and portable test paths')
+
+if len(sys.argv) > 1:
+    with ZipFile(sys.argv[1]) as archive:
+        files = [entry.filename for entry in archive.infolist() if not entry.is_dir()]
+        assert sorted(files) == sorted(release_files), release_files.symmetric_difference(files)
+        assert archive.testzip() is None
+        for name in release_files - {'LiteralCrab.asi'}:
+            assert archive.read(name) == (root / name).read_bytes(), name
+        print('PASS: release ZIP matches public files and includes every local link target')

@@ -23,7 +23,7 @@ namespace {
     constexpr std::size_t maxEntries = 4096, maxMember = 4u << 20;
     constexpr std::uint64_t maxPackage = 128ull << 20;  // Uncompressed members read from one package.
     // Bumped whenever conversions change, so cached Toy Boxes are converted again.
-    constexpr char cacheMagic[] = "LiteralCrab DI2 Toy Box cache 2 native slots";
+    constexpr std::string_view cacheHead = "LiteralCrab DI2 Toy Box cache 3 native slots\n";
     const wchar_t* const extensions[3] = {L".u", L".uh", L".uc"};
 
     std::uint64_t fnv(const void* data, std::size_t size, std::uint64_t hash = 0xCBF29CE484222325ull) noexcept {
@@ -163,12 +163,11 @@ namespace {
     }
 
     struct Converted {
-        std::string name;
+        std::string name, place;
         std::uint64_t signature{};
         std::string files[3];
     };
-    Converted convert(Parts& parts, const std::wstring& package, const std::string& group, std::string_view target,
-        WorldCheck worldExists) {
+    Converted convert(Parts& parts, const std::wstring& package, const std::string& group, std::string_view target) {
         if (parts.dataKind == Kind::Unknown) throw std::runtime_error("no Toy Box data");
         Converted out;
         std::string data;
@@ -181,7 +180,7 @@ namespace {
         const auto place = world(data);
         // Another player's Toy Box Launch, Hall of Heroes or other hub progress is not a Toy Box.
         if (!toyBoxWorld(place)) throw std::runtime_error("not a Toy Box (" + (place.empty() ? std::string("no world") : place) + ")");
-        if (!worldExists(place)) throw std::runtime_error("world " + place + " is not installed");
+        out.place = place;
         // The header is always written anew from checked, length-limited fields: a package's own
         // header text never reaches the game.
         const bool ugc = parts.headerKind == Kind::UgcHeader;
@@ -216,7 +215,7 @@ namespace {
 
     // Reads, checks and converts one package; returns the cache list it wrote.
     std::string convertPackage(const Package& package, const std::wstring& cache, const std::wstring& key,
-        WorldCheck worldExists, LogFunction log) {
+        LogFunction log) {
         // The members of a ZIP, or a folder's loose save files.
         struct Member {
             std::string name;
@@ -286,18 +285,17 @@ namespace {
                 }
             }
         }
-        std::string list = std::string(cacheMagic) + "\n";
+        std::string list(cacheHead);
         unsigned number = 0;
         for (auto& [group, parts] : groups) {
             if (parts.dataKind == Kind::Unknown) continue;
             try {
-                const auto converted = convert(parts, package.path, group, package.online ? publicTarget : privateTarget,
-                    worldExists);
+                const auto converted = convert(parts, package.path, group, package.online ? publicTarget : privateTarget);
                 const auto base = cache + L"\\" + key + L"_" + std::to_wstring(number);
                 for (int file = 0; file < 3; ++file)
                     if (!converted.files[file].empty() && !writeFile(base + extensions[file], converted.files[file]))
                         throw std::runtime_error("cannot write the cache");
-                list += std::to_string(number) + "\t" + std::to_string(converted.signature) + "\t" + converted.name + "\n";
+                list += std::to_string(number) + "\t" + std::to_string(converted.signature) + "\t" + converted.place + "\t" + converted.name + "\n";
                 ++number;
             } catch (const std::exception& failure) {
                 log("Toy Boxes: %s: %s skipped (%s).", narrow(package.path).c_str(), group.c_str(), failure.what());
@@ -308,12 +306,13 @@ namespace {
 }
 
 std::vector<Toybox> buildLibrary(const std::vector<Source>& sources, const std::wstring& cache,
-    WorldCheck worldExists, LogFunction log, std::size_t maxToyboxes) {
+    WorldCheck worldExists, LogFunction log, std::size_t maxToyboxes, bool prune) {
     std::vector<Toybox> library;
     if (!safeCachePath(cache)) { log("Toy Boxes: REFUSED unsafe cache path."); return library; }
     CreateDirectoryW(cache.c_str(), nullptr);
     std::vector<Package> packages;
     for (const auto& source : sources) findPackages(source.folder, cache, source.online, 0, packages);
+    std::map<std::string, bool> installed;
     std::set<std::wstring> keys;
     std::unordered_set<std::uint64_t> seen;
     unsigned converted = 0, duplicates = 0;
@@ -331,9 +330,9 @@ std::vector<Toybox> buildLibrary(const std::vector<Source>& sources, const std::
         keys.insert(key);
         const auto listPath = cache + L"\\" + key + L".lst";
         std::string list;
-        if (!readText(listPath, list) || list.rfind(cacheMagic, 0) != 0) {
+        if (!readText(listPath, list) || !list.starts_with(cacheHead)) {
             try {
-                list = convertPackage(package, cache, key, worldExists, log);
+                list = convertPackage(package, cache, key, log);
                 if (!writeFile(listPath, list)) log("Toy Boxes: cannot write the cache list for %s.", narrow(package.path).c_str());
                 ++converted;
             } catch (const std::exception& failure) {
@@ -341,8 +340,8 @@ std::vector<Toybox> buildLibrary(const std::vector<Source>& sources, const std::
                 continue;
             }
         }
-        // Lines after the magic: number, signature, name.
-        for (std::size_t start = list.find('\n') + 1; start < list.size();) {
+        // World availability can change without any change to the package.
+        for (std::size_t start = cacheHead.size(); start < list.size();) {
             if (library.size() >= maxToyboxes) break;
             auto end = list.find('\n', start);
             if (end == std::string::npos) end = list.size();
@@ -351,9 +350,19 @@ std::vector<Toybox> buildLibrary(const std::vector<Source>& sources, const std::
             const auto tab1 = line.find('\t'), tab2 = tab1 == std::string_view::npos ? tab1 : line.find('\t', tab1 + 1);
             if (tab2 == std::string_view::npos) continue;
             if (!tab1 || line.substr(0,tab1).find_first_not_of("0123456789") != std::string_view::npos) continue;
+            const auto tab3 = line.find('\t', tab2 + 1);
+            if (tab3 == line.npos) continue;
+            const std::string place(line.substr(tab2 + 1, tab3 - tab2 - 1));
+            if (!toyBoxWorld(place)) continue;
+            auto [entry, first] = installed.try_emplace(place);
+            if (first) {
+                entry->second = worldExists(place);
+                if (!entry->second) log("Toy Boxes: world %s is not installed.", place.c_str());
+            }
+            if (!entry->second) continue;
             Toybox toybox;
             toybox.online = package.online;
-            toybox.name = std::string(line.substr(tab2 + 1));
+            toybox.name = std::string(line.substr(tab3 + 1));
             toybox.signature = std::strtoull(std::string(line.substr(tab1 + 1, tab2 - tab1 - 1)).c_str(), nullptr, 10);
             const auto base = cache + L"\\" + key + L"_" + std::wstring(line.begin(), line.begin() + tab1);
             for (int file = 0; file < 3; ++file) {
@@ -369,18 +378,20 @@ std::vector<Toybox> buildLibrary(const std::vector<Source>& sources, const std::
             library.push_back(std::move(toybox));
         }
     }
-    // Remove cache files of packages that are gone or changed.
-    WIN32_FIND_DATAW item{};
-    const HANDLE find = FindFirstFileExW((cache + L"\\*").c_str(), FindExInfoBasic, &item, FindExSearchNameMatch, nullptr, 0);
-    if (find != INVALID_HANDLE_VALUE) {
-        do {
-            const std::wstring name = item.cFileName;
-            if ((item.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || name.size() < 17) continue;
-            const auto path = cache + L"\\" + name;
-            if (name.substr(0,16).find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring::npos &&
-                !keys.count(name.substr(0, 16)) && safeCachePath(path)) DeleteFileW(path.c_str());
-        } while (FindNextFileW(find, &item));
-        FindClose(find);
+    // A background refresh must leave the previous snapshot readable until the next launch.
+    if (prune) {
+        WIN32_FIND_DATAW item{};
+        const HANDLE find = FindFirstFileExW((cache + L"\\*").c_str(), FindExInfoBasic, &item, FindExSearchNameMatch, nullptr, 0);
+        if (find != INVALID_HANDLE_VALUE) {
+            do {
+                const std::wstring name = item.cFileName;
+                if ((item.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || name.size() < 17) continue;
+                const auto path = cache + L"\\" + name;
+                if (name.substr(0,16).find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring::npos &&
+                    !keys.count(name.substr(0, 16)) && safeCachePath(path)) DeleteFileW(path.c_str());
+            } while (FindNextFileW(find, &item));
+            FindClose(find);
+        }
     }
     log("Toy Boxes: %zu from %zu package(s); %u package(s) converted, %u duplicate(s) skipped.",
         library.size(), packages.size(), converted, duplicates);

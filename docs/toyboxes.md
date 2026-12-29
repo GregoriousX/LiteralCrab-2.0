@@ -61,7 +61,7 @@ Enabled=1
 Servers=https://example.org/toyboxes/
 ```
 
-Separate several URLs with spaces. The server can provide `index.txt`, with one relative package path per line, or an HTML directory listing. Subfolders are supported. Packages are mirrored into `toyboxes/.cache/servers/`. Unavailable servers keep their cached copies; an empty `Servers` setting makes no requests and excludes old server mirrors from the catalogue.
+Separate several URLs with spaces. The server can provide `index.txt`, with one relative package path per line, or an HTML directory listing. Subfolders are supported. Packages are mirrored into `toyboxes/.cache/servers/`. Updates need room for a temporary download. When the mirror is full, the loader keeps the previous copy. Increase `ServerMirrorMB` to let the update fit. Unavailable servers keep their cached copies; an empty `Servers` setting makes no requests and excludes old server mirrors from the catalogue.
 
 ## Limits and troubleshooting
 
@@ -79,6 +79,6 @@ Ustaw `[ToyBoxes] Enabled=1`. Pozostaw puste `Servers` dla trybu lokalnego. Wł�
 
 Importy są tylko do odczytu. Przekonwertowane dane trafiają do `toyboxes/.cache/`. Aby usunąć import lokalny, przy zamkniętej grze przenieś paczkę poza `toyboxes/`. Przy kolizji numerów pierwszeństwo ma prawdziwy zapis. Menu korzysta z ostatniego ukończonego skanowania profilu. Zmianę profilu sprawdzono automatycznie, równoczesnych menu nie sprawdzono. Gdy brakuje zapisu, niczego nie zapisuj. Ustaw `[ToyBoxes] Enabled=0` i sprawdź właściwy profil po restarcie.
 
-Pobieranie z serwerów jest eksperymentalne. Adresy HTTP(S) oddzielaj spacjami. Serwer może używać `index.txt` lub listy HTML. Puste `Servers` wyłącza pobieranie i ukrywa kopie serwerowe. [Ustawienia i limity](configuration.md#toyboxes).
+Pobieranie z serwerów jest eksperymentalne. Adresy HTTP(S) oddzielaj spacjami. Serwer może używać `index.txt` lub listy HTML. Aktualizacja wymaga miejsca na plik tymczasowy. Gdy zabraknie miejsca, loader zachowa poprzednią kopię. Zwiększ `ServerMirrorMB`, żeby zmieścić aktualizację. Puste `Servers` wyłącza pobieranie i ukrywa kopie serwerowe. [Ustawienia i limity](configuration.md#toyboxes).
 
 [Back to README](../README.md)
