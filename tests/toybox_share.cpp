@@ -169,7 +169,7 @@ int main() {
     attributesImport.original=reinterpret_cast<void*>(&GetFileAttributesA);
     attributesExImport.original=reinterpret_cast<void*>(&GetFileAttributesExA);
     deleteImport.original=reinterpret_cast<void*>(&DeleteFileA);
-    ready=CreateEventW(nullptr,TRUE,TRUE,nullptr); serversDone=CreateEventW(nullptr,TRUE,TRUE,nullptr);
+    ready=CreateEventW(nullptr,TRUE,TRUE,nullptr);
     const auto root=fs::path(LITERALCRAB_TEST_ROOT)/("toybox-share-"+std::to_string(GetCurrentProcessId()));
     const auto folder=root/"SavedGame/user0";
     write(folder/"P0","real profile unchanged"); write(root/"cache/box.u","virtual data");
@@ -185,8 +185,12 @@ int main() {
     write(late/"EHRR301","real header before first download");
     const auto created=root/"SavedGame/user3";
     write(created/"P0","third profile");
+    servers={L"http://offline.invalid/"};
     publish({});
+    const auto start=GetTickCount64();
     check(listing((created/"*.*").string()).count("P0"),"empty library records clean profile");
+    check(GetTickCount64()-start<2000,"first listing does not wait for server sync");
+    servers.clear();
     writeNativeSave(created/"SRR301A","newly saved before first download");
     check(listing((late/"*.*").string()).count("SRR301B"),"empty library records native slots");
     box.online=true;
@@ -390,7 +394,7 @@ int main() {
     findFirstImport.slot=&slot;
     findFirstImport.replacement=slot;
     startToyBoxShare(false);
-    check(!toyBoxShareActive() && !ready && !serversDone && !setLimit && slot==findFirstImport.original,
+    check(!toyBoxShareActive() && !ready && !setLimit && slot==findFirstImport.original,
         "Lua installation failure restores native imports before any worker starts");
     VirtualFree(slotPage,0,MEM_RELEASE);
     std::printf("PASS: %u Toy Box Share filesystem, protection and slot checks\n",checks);

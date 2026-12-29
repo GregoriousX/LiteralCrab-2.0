@@ -46,9 +46,7 @@ namespace {
     SRWLOCK libraryLock = SRWLOCK_INIT;
     std::shared_ptr<const Library> library;  // Published under libraryLock; slots never move.
     std::vector<std::uint64_t> hidden;       // Signatures deleted in this session.
-    HANDLE ready{}, serversDone{};
-    // How long the game's first listing of the save folder waits for the servers at startup.
-    constexpr DWORD serverWait = 5000;
+    HANDLE ready{};
     std::atomic<bool> saveFolderKnown{};
     char saveFolder[MAX_PATH]{};             // "...\savedgame\win32\" as the game passes it.
     std::size_t saveFolderLength{};
@@ -134,8 +132,7 @@ namespace {
         try {
             publish(toyboxes::buildLibrary(roots(), cacheFolder, &worldInstalled, &log, maximum));
             SetEvent(ready);
-            // The first listing waits briefly for the servers. Packages that arrive later appear at the
-            // game's next listing, after any save, or at the next start.
+            // Downloads are published for subsequent listings without holding up the main menu.
             CreateDirectoryW((cacheFolder + L"\\servers").c_str(), nullptr);
             if (toyboxes::syncServers(servers, cacheFolder + L"\\servers", &log, serverLimits))
                 publish(toyboxes::buildLibrary(roots(), cacheFolder, &worldInstalled, &log, maximum, false));
@@ -143,7 +140,6 @@ namespace {
             log("Toy Box Share: library worker failed: %s.", error.what());
         } catch (...) { log("Toy Box Share: library worker failed; native saves retained."); }
         SetEvent(ready);
-        SetEvent(serversDone);
         return 0;
     }
 
@@ -410,13 +406,10 @@ namespace {
             ReleaseSRWLockExclusive(&libraryLock);
         }
         if (!samePrefix(pattern, saveFolder, saveFolderLength - 6)) return handle;
-        // The first listing waits for the library and, briefly, the servers; later ones never block.
+        // Only local files and cached mirrors can delay the first listing.
         static std::atomic<bool> waited{};
-        if (!waited.exchange(true)) {
-            if (WaitForSingleObject(ready, 60000) != WAIT_OBJECT_0) log("Toy Box Share: library not ready; listing without it.");
-            if (!servers.empty() && WaitForSingleObject(serversDone, serverWait) != WAIT_OBJECT_0)
-                log("Toy Box Share: servers still downloading; their new Toy Boxes appear after a save or at the next start.");
-        }
+        if (!waited.exchange(true) && WaitForSingleObject(ready, 60000) != WAIT_OBJECT_0)
+            log("Toy Box Share: library not ready; listing without it.");
         Scan scan;
         scan.handle = handle;
         scan.folder.assign(pattern, std::strlen(pattern) - 3);
@@ -683,8 +676,7 @@ namespace {
     void undoShareImports() {
         for (const auto& item : imports) item.patch->remove();
         CloseHandle(ready);
-        CloseHandle(serversDone);
-        ready = serversDone = nullptr;
+        ready = nullptr;
         setLimit = nullptr;
     }
 }
@@ -731,13 +723,7 @@ bool installToyBoxShare(HMODULE host, const Config& options) {
     serverLimits.maxPackage = static_cast<std::uint64_t>(options.toyBoxServerPackageMB) << 20;
     serverLimits.maxMirror = static_cast<std::uint64_t>(options.toyBoxServerMirrorMB) << 20;
     ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    serversDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!ready || !serversDone) {
-        if (ready) CloseHandle(ready);
-        if (serversDone) CloseHandle(serversDone);
-        ready=serversDone=nullptr;
-        return false;
-    }
+    if (!ready) return false;
     for (const auto& item : imports)
         if (!item.patch->install(host, "KERNEL32.dll", item.name, item.detour)) {
             undoShareImports();
