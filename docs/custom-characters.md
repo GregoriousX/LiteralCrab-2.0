@@ -224,7 +224,7 @@ Share only what you made. Do not include files or textures of the game.
 | Problem | Try this |
 | --- | --- |
 | The character is not in the list | Search `LiteralCrab.log` for `REJECTED`. Check `Enabled=1` in `mod.ini` and `[Mods] Enabled=1` in `LiteralCrab.ini`. |
-| My picture is rejected | The log says `Icon not found`: check the file name and that it lies beside `mod.ini`. PNG pictures need LiteralCrab 0.9.41 or newer. |
+| My picture is rejected | The log says `Icon not found`: check the file name and that it lies beside `mod.ini`. Both PNG and DDS are supported. |
 | My texture does not show | Check the 16 hex digits and mipmaps. With no `AssetDirectory` the loader tries `character-assets` before `files`. Use `AssetDirectory=files` to force the latter. |
 | Limbs look stretched or feet slide | Choose another `Template`. |
 | Letters such as é or ż look wrong | Save `mod.ini` as UTF-16 LE. Windows does not read UTF-8 in INI files. |
@@ -362,7 +362,7 @@ Usuń folder `exported`, ustaw `ExportAssets=0` i spakuj folder moda do ZIP-a. D
 | Problem | Co zrobić |
 | --- | --- |
 | Postaci nie ma na liście | Poszukaj `REJECTED` w `LiteralCrab.log`. Sprawdź `Enabled=1` w `mod.ini` i `[Mods] Enabled=1` w `LiteralCrab.ini`. |
-| Mój obrazek jest odrzucany | Log podaje `Icon not found`: sprawdź nazwę i czy plik leży obok `mod.ini`. PNG wymaga LiteralCrab 0.9.41 lub nowszego. |
+| Mój obrazek jest odrzucany | Log podaje `Icon not found`: sprawdź nazwę i czy plik leży obok `mod.ini`. Obsługiwane są PNG i DDS. |
 | Nie widać mojej tekstury | Sprawdź 16 cyfr szesnastkowych i mipmapy. Bez `AssetDirectory` pierwszeństwo ma `character-assets` przed `files`. Wpis `AssetDirectory=files` wymusza drugi folder. |
 | Kończyny są rozciągnięte, a stopy się ślizgają | Wybierz inny `Template`. |
 | Polskie litery są zepsute | Zapisz `mod.ini` jako UTF-16 LE. |

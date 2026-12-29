@@ -2,7 +2,7 @@
 
 What limits how far you can see in Disney Infinity 2.0 Gold Edition (PC), checked against the shipped `DisneyInfinity2.exe` and the installed world files of the two New York maps: Avengers (`worlds/avg_nycity.zip`) and Spider-Man (`worlds/spd_newyork.zip`).
 
-For setup, see [graphics settings](graphics-settings.md#whole-city-view) and the [INI reference](configuration.md#display). `ShowWholeCity` and both traffic options require `[Mods] Enabled=1`. `DetailDistance` and `PropDistance` work independently. In 0.9.44 a failed constructor patch leaves the live prop manager at native distances.
+For setup, see [graphics settings](graphics-settings.md#whole-city-view) and the [INI reference](configuration.md#display). `ShowWholeCity` and both traffic options require `[Mods] Enabled=1`. `DetailDistance` and `PropDistance` work independently. A failed constructor patch leaves the live prop manager at native distances.
 
 ## Summary
 
@@ -79,7 +79,7 @@ Fog distances are authored per world in scene settings (skydome packages) and ar
 
 With `PropDistance=2`, which then also doubled parked cars, Crystal McQueen could not drive in the Avengers city (only the camera moved) and the next swap, to Francesco, crashed. With `PropDistance=default` and every other option unchanged, both drove and swapped normally. One run each; the failing run had no exception trace. A static check found no shared limit: the Avengers "Transports" agent budget (8) counts only the summoned S.H.I.E.L.D. motorcycle, skycycles and snowmobile, not traffic or car characters, and parked cars have their own density limit. The parked-car half is now the separate `ParkedCarDistance`, so each half can be tested on its own.
 
-Version 0.9.27 gave the car reaction messages separate handlers, which removes a plausible cause of the swap crash. With 0.9.34, `PropDistance=2`, `ParkedCarDistance=1.5` and `TrafficDistance=1.5`, every car character drove normally in a player test. The original cause was never captured, so return `PropDistance` to `default` first if the problem comes back.
+Car reaction messages use separate handlers, which removes a plausible cause of the swap crash. With `PropDistance=2`, `ParkedCarDistance=1.5` and `TrafficDistance=1.5`, every car character drove normally in a player test. The original cause was never captured, so return `PropDistance` to `default` first if the problem comes back.
 
 ## Performance and risk
 
@@ -87,11 +87,11 @@ Version 0.9.27 gave the car reaction messages separate handlers, which removes a
 
 ## Polski — podsumowanie
 
-[Ustawienia](configuration.md#display). `ShowWholeCity` i obie opcje ruchu wymagają `[Mods] Enabled=1`. `DetailDistance` i `PropDistance` działają niezależnie. Od 0.9.44 błąd zmiany konstruktora pozostawia aktywny zasięg obiektów na fabrycznym poziomie.
+[Ustawienia](configuration.md#display). `ShowWholeCity` i obie opcje ruchu wymagają `[Mods] Enabled=1`. `DetailDistance` i `PropDistance` działają niezależnie. Błąd zmiany konstruktora pozostawia aktywny zasięg obiektów na fabrycznym poziomie.
 
-Aktualizacja (0.9.34): wszystkie auta-postacie działały w teście gracza przy `PropDistance=2` oraz `ParkedCarDistance` i `TrafficDistance` ustawionych na 1.5. Pierwotnej przyczyny dawnego problemu nie udało się uchwycić.
+Wszystkie auta-postacie działały w teście gracza przy `PropDistance=2` oraz `ParkedCarDistance` i `TrafficDistance` ustawionych na 1.5. Pierwotnej przyczyny dawnego problemu nie udało się uchwycić.
 
-W wersji 0.9.31 `TrafficDistance=1.5` zwiększa zasięg pojawiania się jadących aut w polu widzenia z 80–150 do 120–225 m, a próg wyłączania ich AI ze 170 do 255 m. Maksymalny mnożnik wynosi 2. Osobne `ParkedCarDistance=1.5` zwiększa zasięg zaparkowanych aut z 80–200 do 120–300 m. Obie opcje wymagają `[Mods] Enabled=1`, domyślnie są wyłączone i dotyczą Nowego Jorku w Avengers i Spider-Manie. Liczba pojazdów i ustawienia grywalnych aut pozostają bez zmian. Auta z wydłużonym zasięgiem stają się w pełni widoczne po 0,25 s od przeniesienia. Ustawienie `[Mods] DisableBuiltin=traffic_fade` przywraca fabryczną sekundę.
+`TrafficDistance=1.5` zwiększa zasięg pojawiania się jadących aut w polu widzenia z 80–150 do 120–225 m, a próg wyłączania ich AI ze 170 do 255 m. Maksymalny mnożnik wynosi 2. Osobne `ParkedCarDistance=1.5` zwiększa zasięg zaparkowanych aut z 80–200 do 120–300 m. Obie opcje wymagają `[Mods] Enabled=1`, domyślnie są wyłączone i dotyczą Nowego Jorku w Avengers i Spider-Manie. Liczba pojazdów i ustawienia grywalnych aut pozostają bez zmian. Auta z wydłużonym zasięgiem stają się w pełni widoczne po 0,25 s od przeniesienia. Ustawienie `[Mods] DisableBuiltin=traffic_fade` przywraca fabryczną sekundę.
 
 Aktualizacja 3: przy `PropDistance=2` (wtedy też z podwojonymi zaparkowanymi autami) Crystal McQueen nie mógł jechać w Avengers, a zmiana na Francesco wywołała awarię; przy `default` wszystko działało. Przyczyny nie znaleziono statycznie. Zaparkowane auta są teraz osobną, eksperymentalną opcją `ParkedCarDistance`, żeby sprawdzić każdą połowę osobno.
 

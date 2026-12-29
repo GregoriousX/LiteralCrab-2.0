@@ -1,4 +1,4 @@
-# LiteralCrab.ini · 0.9.45
+# LiteralCrab.ini · 1.0.0
 
 [README](../README.md) · [Default INI](../LiteralCrab.ini) · [Troubleshooting](troubleshooting.md)
 

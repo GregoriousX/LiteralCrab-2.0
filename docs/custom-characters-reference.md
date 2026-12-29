@@ -451,7 +451,7 @@ Common reasons after `REJECTED`:
 | `save this texture as DXT1, DXT3, DXT5 or uncompressed 32-bit` | Export it again from your image editor in one of these formats. |
 | `the texture file is cut off` | Export the DDS again with data for every declared mip level. |
 | `too many texture mipmap levels` | Regenerate the mip chain. The smallest level is 1×1. |
-| `REJECTED picture` | Check the icon format and path. In 0.9.44 a failed portrait rolls back that figure’s private resources and redirects. |
+| `REJECTED picture` | Check the icon format and path. A failed portrait rolls back that figure’s private resources and redirects. |
 
 Other messages:
 
@@ -491,7 +491,7 @@ Wszystko opisuje `mod.ini`. LiteralCrab czyta przy starcie dane zainstalowanej g
 
 > **Stan.** Przygotowanie postaci sprawdzają testy automatyczne na plikach zainstalowanej gry. Pierwsza taka postać, Zurg z przykładu, działa w grze, ale większości szczegółów nie sprawdzono osobno. Własne figurki mają numery, których zapis gry wcześniej nie znał, więc **przed pierwszą próbą zrób kopię folderu z zapisami**.
 
-Od 0.9.44 komunikat `ready` pojawia się po przygotowaniu portretu. Przy `REJECTED picture` loader wycofuje zasoby i przekierowania tej figurki. Przy `the texture file is cut off` lub `too many texture mipmap levels` wyeksportuj DDS ponownie z kompletem zadeklarowanych mipmap, maksymalnie do 1×1. Bez `AssetDirectory` pierwszeństwo ma `character-assets` przed `files`.
+Komunikat `ready` pojawia się po przygotowaniu portretu. Przy `REJECTED picture` loader wycofuje zasoby i przekierowania tej figurki. Przy `the texture file is cut off` lub `too many texture mipmap levels` wyeksportuj DDS ponownie z kompletem zadeklarowanych mipmap, maksymalnie do 1×1. Bez `AssetDirectory` pierwszeństwo ma `character-assets` przed `files`.
 
 ### Szybki start
 

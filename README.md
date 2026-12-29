@@ -1,6 +1,6 @@
 # LiteralCrab for Disney Infinity 2.0
 
-**Windows Gold Edition · 32-bit ASI · [0.9.45 development build](CHANGELOG.md)**
+**Windows Gold Edition · 32-bit ASI · v1.0.0**
 
 LiteralCrab adds borderless and ultrawide display options, frame pacing, Lua and asset mods, playable custom characters and local Toy Box sharing to the PC game.
 
@@ -73,7 +73,7 @@ Find the ASI and default INI in `build/Release/`. The optional documentation aud
 
 ## Polski
 
-Wersja robocza **0.9.45** jest przeznaczona do Windows Gold Edition. Pobierz [paczkę wydania](https://github.com/GregoriousX/LiteralCrab-2.0/releases), jeśli jest dostępna, lub [skompiluj źródła](#build-from-source). Przy zamkniętej grze umieść ASI i INI obok `DisneyInfinity2.exe`. Użyj jednego 32-bitowego loadera ASI. Układ plików pokazano [wyżej](#install). Po starcie sprawdź wersję i wpis `READY` w `LiteralCrab.log`.
+**LiteralCrab 1.0.0** jest przeznaczony do Windows Gold Edition. Pobierz [paczkę wydania](https://github.com/GregoriousX/LiteralCrab-2.0/releases), jeśli jest dostępna, lub [skompiluj źródła](#build-from-source). Przy zamkniętej grze umieść ASI i INI obok `DisneyInfinity2.exe`. Użyj jednego 32-bitowego loadera ASI. Układ plików pokazano [wyżej](#install). Po starcie sprawdź wersję i wpis `READY` w `LiteralCrab.log`.
 
 Domyślnie działa tryb bez ramek z limitem 120 FPS. Alt+Enter przełącza tryb okna. [Tabela ustawień](docs/configuration.md) opisuje też opcje startu, pada i rozgrywki. Włączaj je pojedynczo przy zamkniętej grze. Przed testami postaci i większych światów skopiuj zapisy. Odblokowanie umiejętności zapisuje się od razu.
 

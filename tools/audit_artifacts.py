@@ -4,7 +4,7 @@ import configparser
 import re
 
 root = Path(__file__).resolve().parents[1]
-documents = [root / 'README.md', root / 'CHANGELOG.md'] + [root / 'docs' / name for name in (
+documents = [root / 'README.md'] + [root / 'docs' / name for name in (
     'graphics-settings.md', 'character-freedom.md', 'modding.md', 'custom-characters.md',
     'custom-characters-reference.md', 'character-sources.md',
     'toybox-limits.md', 'toyboxes.md', 'configuration.md', 'draw-distance.md',
